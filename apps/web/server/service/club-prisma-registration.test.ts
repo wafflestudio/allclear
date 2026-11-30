@@ -29,6 +29,7 @@ import { ClubService } from './club.service'
 const clubUuid = '123e4567-e89b-12d3-a456-426614174000'
 const serviceUserId = '123e4567-e89b-12d3-a456-426614174001'
 const request: ClubRegisterRequest = {
+  evidence_image_keys: [`club-evidence/${serviceUserId}/123e4567-e89b-12d3-a456-426614174001.jpg`],
   club_data: {
     name: '동아리',
     type: '교내',

@@ -19,6 +19,7 @@ import type {
   UserNotificationType,
 } from '../domain/model/UserNotification'
 import { Prisma } from '../infra/database/generated/prisma/client'
+import { getAdminEvidenceImage } from '../infra/client/s3'
 import { getPrismaClient } from '../infra/database/prisma'
 import { toStringArray, toTimestampString } from '../infra/database/prisma-mapping'
 import { Service } from '../provider'
@@ -56,6 +57,7 @@ export type AdminClubDetail = {
     sns_urls: string[]
     introduction: string | null
     activity_image_urls: string[]
+    evidence_image_count: number
     created_at: string
     reject_reason: string | null
   }
@@ -86,6 +88,7 @@ export type AdminClubManagerRequestItem = {
   club_uuid: string
   club_name: string
   has_manager: boolean
+  evidence_image_count: number
   applicant: {
     service_user_id: string
     name: string
@@ -241,6 +244,7 @@ export class AdminClubService {
         sns_urls: toStringArray(club.sns_urls),
         introduction: club.introduction,
         activity_image_urls: toStringArray(club.activity_image_urls),
+        evidence_image_count: toStringArray(club.evidence_image_keys).length,
         created_at: toTimestampString(club.created_at),
         reject_reason: club.reject_reason,
       },
@@ -251,6 +255,28 @@ export class AdminClubService {
         service_user_id: manager?.service_user_id ?? '',
       },
     }
+  }
+
+  async getAdminClubEvidenceImage(clubUuid: string, index: number) {
+    const club = await getPrismaClient().club.findFirst({
+      where: { uuid: clubUuid, deleted_at: null },
+      select: { evidence_image_keys: true },
+    })
+    if (!club) throw new NotFoundError('club not found')
+    const key = toStringArray(club.evidence_image_keys)[index]
+    if (!key) throw new NotFoundError('evidence image not found')
+    return getAdminEvidenceImage(key)
+  }
+
+  async getAdminClubManagerRequestEvidenceImage(requestId: number, index: number) {
+    const request = await getPrismaClient().club_manager_request.findUnique({
+      where: { id: BigInt(requestId) },
+      select: { evidence_image_keys: true },
+    })
+    if (!request) throw new NotFoundError('manager request not found')
+    const key = toStringArray(request.evidence_image_keys)[index]
+    if (!key) throw new NotFoundError('evidence image not found')
+    return getAdminEvidenceImage(key)
   }
 
   async updateAdminClubStatus(
@@ -439,6 +465,7 @@ export class AdminClubService {
           club_uuid: string
           club_name: string
           has_manager: boolean
+          evidence_image_count: number
           service_user_id: string
           applicant_name: string
           applicant_phone: string
@@ -454,6 +481,7 @@ export class AdminClubService {
             SELECT 1 FROM club_manager WHERE club_manager.club_id = manager_request.club_id
           ) AS has_manager,
           manager_request.service_user_id,
+          jsonb_array_length(manager_request.evidence_image_keys) AS evidence_image_count,
           manager_request.name AS applicant_name,
           manager_request.phone AS applicant_phone,
           manager_request.student_id AS applicant_student_id,
@@ -471,6 +499,7 @@ export class AdminClubService {
         club_uuid: request.club_uuid,
         club_name: request.club_name,
         has_manager: request.has_manager,
+        evidence_image_count: request.evidence_image_count,
         applicant: {
           service_user_id: request.service_user_id,
           name: request.applicant_name,

@@ -205,6 +205,7 @@ const failedMessageSchema = z.object({
 })
 
 const clubRegisterRequestExample = {
+  evidence_image_keys: ['club-evidence/{serviceUserId}/{uuid}.jpg'],
   club_data: {
     name: '와플스튜디오',
     type: '교내',
@@ -1037,6 +1038,52 @@ registry.registerPath({
 })
 
 registry.registerPath({
+  method: 'post',
+  path: '/api/v2/club-application-evidence',
+  tags: ['Clubs'],
+  summary: '동아리 신청 증빙자료 업로드',
+  description:
+    '로그인한 사용자의 증빙 이미지를 비공개 R2 버킷에 업로드하고, 신청 요청에 전달할 객체 key를 반환합니다. JPEG, PNG, WebP, HEIC, HEIF 형식을 지원하며 파일당 최대 10MB입니다.',
+  security: [{ bearerAuth: [] }],
+  request: {
+    body: {
+      content: {
+        'multipart/form-data': {
+          schema: z.object({ file: z.string().openapi({ format: 'binary' }) }),
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: '증빙 이미지 업로드 성공',
+      content: { 'application/json': { schema: z.object({ key: z.string() }) } },
+    },
+    400: validationErrorResponse,
+    401: unauthorizedResponse,
+    500: internalServerErrorResponse,
+  },
+})
+
+registry.registerPath({
+  method: 'delete',
+  path: '/api/v2/club-application-evidence',
+  tags: ['Clubs'],
+  summary: '미신청 증빙자료 정리',
+  description: '로그인한 사용자가 업로드한 증빙 객체를 삭제합니다.',
+  security: [{ bearerAuth: [] }],
+  request: {
+    query: z.object({ key: z.array(z.string()).max(5) }),
+  },
+  responses: {
+    204: { description: '삭제 성공' },
+    400: validationErrorResponse,
+    401: unauthorizedResponse,
+    500: internalServerErrorResponse,
+  },
+})
+
+registry.registerPath({
   method: 'get',
   path: '/api/v2/clubs/{uuid}/manager-requests',
   tags: ['Clubs'],
@@ -1086,6 +1133,7 @@ registry.registerPath({
             name: '홍길동',
             phone: '010-1234-5678',
             student_id: '2021-12345',
+            evidence_image_keys: ['club-evidence/{serviceUserId}/{uuid}.jpg'],
           },
         },
       },

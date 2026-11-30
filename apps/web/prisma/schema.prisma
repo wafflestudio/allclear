@@ -115,6 +115,8 @@ model club {
   founded_at           DateTime? @db.Date
   sns_urls             Json      @default("[]")
   activity_image_urls  Json      @default("[]")
+  evidence_image_keys  Json      @default("[]")
+  evidence_delete_after DateTime? @db.Timestamptz(6)
 
   @@index([affiliation_type], map: "idx_club_search_affiliation_type", where: raw("(deleted_at IS NULL)"))
   @@index([has_dongbang], map: "idx_club_search_has_dongbang", where: raw("(deleted_at IS NULL)"))
@@ -122,6 +124,7 @@ model club {
   @@index([min_activity_period], map: "idx_club_search_min_activity_period", where: raw("(deleted_at IS NULL)"))
   @@index([recruit_type], map: "idx_club_search_recruit_type", where: raw("(deleted_at IS NULL)"))
   @@index([category], map: "ix_club_category")
+  @@index([evidence_delete_after], map: "idx_club_evidence_delete_after", where: raw("(evidence_delete_after IS NOT NULL)"))
 }
 
 model club_history {
@@ -163,8 +166,11 @@ model club_manager_request {
   status          String   @default("PENDING") @db.VarChar
   reject_reason   String?  @db.VarChar
   created_at      DateTime @default(now()) @db.Timestamptz(6)
+  evidence_image_keys  Json      @default("[]")
+  evidence_delete_after DateTime? @db.Timestamptz(6)
 
   @@index([service_user_id, status, created_at(sort: Desc)], map: "idx_club_manager_request_service_user_status_created")
+  @@index([evidence_delete_after], map: "idx_club_manager_request_evidence_delete_after", where: raw("(evidence_delete_after IS NOT NULL)"))
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
