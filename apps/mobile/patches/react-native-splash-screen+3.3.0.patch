@@ -1,0 +1,59 @@
+diff --git a/node_modules/react-native-splash-screen/ios/RNSplashScreen.h b/node_modules/react-native-splash-screen/ios/RNSplashScreen.h
+--- a/node_modules/react-native-splash-screen/ios/RNSplashScreen.h
++++ b/node_modules/react-native-splash-screen/ios/RNSplashScreen.h
+@@ -11,6 +11,7 @@
+
+ @interface RNSplashScreen : NSObject<RCTBridgeModule>
+ + (void)showSplash:(NSString*)splashScreen inRootView:(UIView*)rootView;
+++ (void)showSplashView:(UIView*)splashView inRootView:(UIView*)rootView;
+ + (void)show;
+ + (void)hide;
+ @end
+diff --git a/node_modules/react-native-splash-screen/ios/RNSplashScreen.m b/node_modules/react-native-splash-screen/ios/RNSplashScreen.m
+--- a/node_modules/react-native-splash-screen/ios/RNSplashScreen.m
++++ b/node_modules/react-native-splash-screen/ios/RNSplashScreen.m
+@@ -20,11 +20,15 @@
+ }
+ RCT_EXPORT_MODULE(SplashScreen)
+
+-+ (void)show {
+++ (void)observeJavaScriptLoadFailure {
+     if (!addedJsLoadErrorObserver) {
+         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(jsLoadError:) name:RCTJavaScriptDidFailToLoadNotification object:nil];
+         addedJsLoadErrorObserver = true;
+     }
++}
++
+++ (void)show {
++    [self observeJavaScriptLoadFailure];
+
+     while (waiting) {
+         NSDate* later = [NSDate dateWithTimeIntervalSinceNow:0.1];
+@@ -44,14 +48,26 @@
+     [rootView addSubview:loadingView];
+ }
+
+++ (void)showSplashView:(UIView*)splashView inRootView:(UIView*)rootView {
++    [self observeJavaScriptLoadFailure];
++    [loadingView removeFromSuperview];
++    loadingView = splashView;
++    loadingView.frame = rootView.bounds;
++    loadingView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
++    [rootView addSubview:loadingView];
++    waiting = false;
++}
++
+ + (void)hide {
+     if (waiting) {
+         dispatch_async(dispatch_get_main_queue(), ^{
+             waiting = false;
+         });
+     } else {
++        UIView *splashView = loadingView;
++        loadingView = nil;
+         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+-            [loadingView removeFromSuperview];
++            [splashView removeFromSuperview];
+         });
+     }
+ }
