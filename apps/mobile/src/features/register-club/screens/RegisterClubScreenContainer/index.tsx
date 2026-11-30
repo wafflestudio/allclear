@@ -57,6 +57,7 @@ const mapFormDataToRequest = (
 	}
 
 	return {
+		evidence_image_keys: [],
 		club_data: clubData,
 		manager_data: {
 			name: formData.managerName,
@@ -176,6 +177,12 @@ export const RegisterClubScreenContainer = () => {
 			request: mapFormDataToRequest(formData),
 			imageFile: formData.clubImageFile,
 			activityImageFiles: formData.activityImages
+				.filter(
+					(image): image is EditableImage & { file: ImageFile } =>
+						image.file !== undefined,
+				)
+				.map((image) => image.file),
+			evidenceImageFiles: evidenceImages
 				.filter(
 					(image): image is EditableImage & { file: ImageFile } =>
 						image.file !== undefined,

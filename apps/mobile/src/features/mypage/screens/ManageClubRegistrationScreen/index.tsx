@@ -318,12 +318,33 @@ const ManageClubRegistrationScreen = () => {
 		if (isSubmittingRequest) return;
 
 		setIsSubmittingRequest(true);
+		const uploadedEvidenceKeys: string[] = [];
+		try {
+			for (const image of evidenceImages) {
+				if (!image.file) continue;
+				const uploaded = await clubService.uploadEvidenceImage(image.file);
+				uploadedEvidenceKeys.push(uploaded.key);
+			}
+			if (uploadedEvidenceKeys.length === 0) {
+				throw new Error("증빙자료를 첨부해주세요.");
+			}
+		} catch {
+			if (uploadedEvidenceKeys.length > 0) {
+				await clubService
+					.deleteEvidenceImages(uploadedEvidenceKeys)
+					.catch(() => undefined);
+			}
+			setIsErrorModalVisible(true);
+			setIsSubmittingRequest(false);
+			return;
+		}
 		try {
 			await clubService.requestClubManager({
 				clubId: club.uuid,
 				name: adminForm.name,
 				phone: adminForm.phone,
 				studentId: adminForm.studentId,
+				evidenceImageKeys: uploadedEvidenceKeys,
 			});
 			if (isEditMode || isResubmission) setIsSuccessModalVisible(true);
 			else setIsApprovalGuideVisible(true);
