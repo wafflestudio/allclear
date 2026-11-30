@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  # Keep skipped-review notices out of PRs that did not request a review.
+  review_status: false
+  auto_review:
+    # Request a review in the PR with @coderabbitai review or @coderabbitai full review.
+    enabled: false
+    auto_incremental_review: false
+    description_keyword: ""
+    labels: []
