@@ -23,6 +23,7 @@ describe('admin club detail schema', () => {
           sns_urls: ['https://instagram.com/wafflestudio', 'https://youtube.com/@wafflestudio'],
           introduction: '서비스를 만드는 동아리입니다.',
           activity_image_urls: ['https://cdn.all-clear.cc/activity-1.jpg'],
+          evidence_image_count: 1,
           created_at: '2026-07-23T00:00:00.000Z',
           reject_reason: null,
         },
