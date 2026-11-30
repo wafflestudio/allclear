@@ -73,6 +73,7 @@ describe('manager club information schemas', () => {
   it('does not collect founded date or active member count during registration', () => {
     const parsed = ClubRegisterRequestSchema.parse({
       club_data: validClubData,
+      evidence_image_keys: ['club-evidence/user-id/123e4567-e89b-12d3-a456-426614174000.jpg'],
       manager_data: {
         name: '관리자',
         phone: '01012345678',

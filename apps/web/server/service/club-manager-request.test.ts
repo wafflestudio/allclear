@@ -16,7 +16,7 @@ const { prisma, tx } = vi.hoisted(() => {
   return {
     prisma: {
       $transaction: vi.fn(),
-      club_manager_request: { findFirst: vi.fn() },
+      club_manager_request: { findFirst: vi.fn(), findMany: vi.fn() },
     },
     tx,
   }
@@ -38,6 +38,7 @@ const requestData = {
   name: '홍길동',
   phone: '010-1234-5678',
   student_id: '2021-12345',
+  evidence_image_keys: [`club-evidence/${serviceUserId}/123e4567-e89b-12d3-a456-426614174001.jpg`],
 }
 
 function createService() {
@@ -51,6 +52,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   prisma.$transaction.mockImplementation(async (callback) => callback(tx))
   prisma.club_manager_request.findFirst.mockResolvedValue(null)
+  prisma.club_manager_request.findMany.mockResolvedValue([])
   tx.club_manager.findFirst.mockResolvedValue(null)
   tx.club_manager_request.findFirst.mockResolvedValue(null)
   tx.club_manager_request.findMany.mockResolvedValue([])
@@ -62,9 +64,11 @@ describe('ClubService Prisma manager requests', () => {
     prisma.club_manager_request.findFirst.mockResolvedValueOnce(requestData)
     const { service } = createService()
 
-    await expect(service.getClubManagerRequest(clubUuid, serviceUserId)).resolves.toEqual(
-      requestData,
-    )
+    await expect(service.getClubManagerRequest(clubUuid, serviceUserId)).resolves.toEqual({
+      name: requestData.name,
+      phone: requestData.phone,
+      student_id: requestData.student_id,
+    })
     expect(prisma.club_manager_request.findFirst).toHaveBeenCalledOnce()
     expect(prisma.club_manager_request.findFirst).toHaveBeenCalledWith({
       where: { club_id: clubUuid, service_user_id: serviceUserId, status: 'PENDING' },
@@ -79,9 +83,11 @@ describe('ClubService Prisma manager requests', () => {
       .mockResolvedValueOnce(requestData)
     const { service } = createService()
 
-    await expect(service.getClubManagerRequest(clubUuid, serviceUserId)).resolves.toEqual(
-      requestData,
-    )
+    await expect(service.getClubManagerRequest(clubUuid, serviceUserId)).resolves.toEqual({
+      name: requestData.name,
+      phone: requestData.phone,
+      student_id: requestData.student_id,
+    })
     expect(prisma.club_manager_request.findFirst).toHaveBeenNthCalledWith(2, {
       where: { club_id: clubUuid, service_user_id: serviceUserId, status: 'REJECTED' },
       orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
@@ -111,7 +117,7 @@ describe('ClubService Prisma manager requests', () => {
   it('resubmits the latest rejected request and removes its notification', async () => {
     tx.club_manager_request.findFirst
       .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: BigInt(42) })
+      .mockResolvedValueOnce({ id: BigInt(42), evidence_image_keys: [] })
     const { service } = createService()
     await service.createClubManagerRequest(clubUuid, serviceUserId, requestData)
 
@@ -119,6 +125,7 @@ describe('ClubService Prisma manager requests', () => {
       where: { id: BigInt(42) },
       data: {
         ...requestData,
+        evidence_delete_after: null,
         status: 'PENDING',
         reject_reason: '',
         created_at: expect.any(Date),
@@ -205,6 +212,10 @@ describe('ClubService Prisma manager requests', () => {
   })
 
   it('deletes all cancellable requests and their rejection notifications', async () => {
+    prisma.club_manager_request.findMany.mockResolvedValueOnce([
+      { evidence_image_keys: [] },
+      { evidence_image_keys: [] },
+    ])
     tx.club_manager_request.findMany.mockResolvedValueOnce([{ id: BigInt(3) }, { id: BigInt(4) }])
     const { service } = createService()
     await service.deleteClubManagerRequest(clubUuid, serviceUserId)

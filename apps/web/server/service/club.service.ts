@@ -31,6 +31,7 @@ import type { ClubCategory } from '../domain/model/ClubCategory'
 import type { Prisma, club as PrismaClub } from '../infra/database/generated/prisma/client'
 import { getPrismaClient } from '../infra/database/prisma'
 import { toClubDomainSource } from '../infra/database/prisma-club-mapping'
+import { deleteAdminEvidenceImage } from '../infra/client/s3'
 import {
   toDatabaseIdString,
   toNullableDateString,
@@ -54,6 +55,21 @@ type ManagedClubListEntityItem = {
 export class ClubService {
   @Inject(ClubAccessService)
   private readonly clubAccessService: ClubAccessService
+
+  private assertEvidenceKeysOwned(keys: string[], serviceUserId: string): void {
+    const pattern = new RegExp(
+      `^club-evidence/${serviceUserId}/[0-9a-f-]{36}\\.(jpg|png|webp|heic|heif)$`,
+      'i',
+    )
+    if (
+      keys.length < 1 ||
+      keys.length > 5 ||
+      new Set(keys).size !== keys.length ||
+      keys.some((key) => !pattern.test(key))
+    ) {
+      throw new BadRequestError('유효한 증빙자료 1~5장을 첨부해주세요.')
+    }
+  }
 
   async findByUuid(uuid: string): Promise<Club> {
     this.logActivity('CALL_GET_CLUB_API', JSON.stringify({ uuid }))
@@ -416,6 +432,7 @@ export class ClubService {
 
   async registerClub(serviceUserId: string, body: ClubRegisterRequest): Promise<Club> {
     const { club_data: club, manager_data: managerData } = body
+    this.assertEvidenceKeysOwned(body.evidence_image_keys, serviceUserId)
     if (club.type === '교외') {
       throw new BadRequestError('현재 교외 동아리는 등록 신청이 불가능합니다.')
     }
@@ -438,6 +455,7 @@ export class ClubService {
           sns_urls: club.sns_urls,
           introduction: club.introduction,
           activity_image_urls: club.activity_image_urls,
+          evidence_image_keys: body.evidence_image_keys,
           status: PENDING_CLUB_STATUS,
           approved_at: null,
           reject_reason: '',
@@ -746,6 +764,22 @@ export class ClubService {
   }
 
   async deleteManagedClub(clubUuid: string, serviceUserId: string): Promise<void> {
+    const prisma = getPrismaClient()
+    const currentClub = await prisma.club.findFirst({
+      where: { uuid: clubUuid, deleted_at: null },
+      select: { status: true, evidence_image_keys: true },
+    })
+    if (!currentClub) throw new NotFoundError('club not found')
+    const manager = await prisma.club_manager.findFirst({
+      where: { club_id: clubUuid, service_user_id: serviceUserId, deleted_at: null },
+      select: { id: true },
+    })
+    if (!manager) throw new ForbiddenError('club manager permission required')
+    if (currentClub.status !== PENDING_CLUB_STATUS && currentClub.status !== REJECTED_CLUB_STATUS) {
+      throw new ConflictError('only pending or rejected clubs can be deleted')
+    }
+    await Promise.all(toStringArray(currentClub.evidence_image_keys).map(deleteAdminEvidenceImage))
+
     await getPrismaClient().$transaction(async (tx) => {
       const club = await tx.club.findFirst({
         where: { uuid: clubUuid, deleted_at: null },
@@ -781,7 +815,7 @@ export class ClubService {
       })
       await tx.club.updateMany({
         where: { uuid: clubUuid, deleted_at: null },
-        data: { deleted_at: deletedAt, updated_at: deletedAt },
+        data: { deleted_at: deletedAt, updated_at: deletedAt, evidence_image_keys: [] },
       })
     })
   }
@@ -877,8 +911,10 @@ export class ClubService {
     serviceUserId: string,
     request: ClubManagerRequest,
   ): Promise<void> {
+    this.assertEvidenceKeysOwned(request.evidence_image_keys, serviceUserId)
     await this.clubAccessService.getExistingClub(clubUuid)
 
+    let replacedEvidenceKeys: string[] = []
     await getPrismaClient().$transaction(async (tx) => {
       const existingManager = await tx.club_manager.findFirst({
         where: { club_id: clubUuid, deleted_at: null },
@@ -907,10 +943,11 @@ export class ClubService {
           status: REJECTED_CLUB_STATUS,
         },
         orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
-        select: { id: true },
+        select: { id: true, evidence_image_keys: true },
       })
 
       if (rejectedRequest) {
+        replacedEvidenceKeys = toStringArray(rejectedRequest.evidence_image_keys)
         await tx.club_manager_request.update({
           where: { id: rejectedRequest.id },
           data: {
@@ -919,6 +956,8 @@ export class ClubService {
             name: request.name,
             phone: request.phone,
             student_id: request.student_id,
+            evidence_image_keys: request.evidence_image_keys,
+            evidence_delete_after: null,
             created_at: new Date(),
           },
         })
@@ -939,8 +978,17 @@ export class ClubService {
           name: request.name,
           phone: request.phone,
           student_id: request.student_id,
+          evidence_image_keys: request.evidence_image_keys,
         },
       })
+    })
+    const deletionResults = await Promise.allSettled(
+      replacedEvidenceKeys.map(deleteAdminEvidenceImage),
+    )
+    deletionResults.forEach((result) => {
+      if (result.status === 'rejected') {
+        console.error('previous manager request evidence deletion failed', result.reason)
+      }
     })
   }
 
@@ -983,6 +1031,18 @@ export class ClubService {
   }
 
   async deleteClubManagerRequest(clubUuid: string, serviceUserId: string): Promise<void> {
+    const candidates = await getPrismaClient().club_manager_request.findMany({
+      where: {
+        club_id: clubUuid,
+        service_user_id: serviceUserId,
+        status: { in: [PENDING_CLUB_STATUS, REJECTED_CLUB_STATUS] },
+      },
+      select: { evidence_image_keys: true },
+    })
+    if (candidates.length === 0) throw new NotFoundError('cancellable manager request not found')
+    const evidenceKeys = candidates.flatMap((row) => toStringArray(row.evidence_image_keys))
+    await Promise.all(evidenceKeys.map(deleteAdminEvidenceImage))
+
     await getPrismaClient().$transaction(async (tx) => {
       const requests = await tx.club_manager_request.findMany({
         where: {
@@ -1015,6 +1075,9 @@ export class ClubService {
     serviceUserId: string,
     request: ClubManagerRequestPatch,
   ): Promise<void> {
+    if (request.evidence_image_keys !== undefined) {
+      this.assertEvidenceKeysOwned(request.evidence_image_keys, serviceUserId)
+    }
     await getPrismaClient().$transaction(
       async (tx) => {
         const targetStatus = request.resubmit ? REJECTED_CLUB_STATUS : PENDING_CLUB_STATUS
@@ -1041,6 +1104,10 @@ export class ClubService {
             ...(request.name !== undefined && { name: request.name }),
             ...(request.phone !== undefined && { phone: request.phone }),
             ...(request.student_id !== undefined && { student_id: request.student_id }),
+            ...(request.evidence_image_keys !== undefined && {
+              evidence_image_keys: request.evidence_image_keys,
+              evidence_delete_after: null,
+            }),
             ...(request.resubmit && {
               status: PENDING_CLUB_STATUS,
               reject_reason: '',

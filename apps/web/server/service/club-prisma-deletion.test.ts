@@ -6,7 +6,14 @@ const { prisma, tx } = vi.hoisted(() => {
     club_manager: { findFirst: vi.fn(), updateMany: vi.fn() },
     user_notification: { deleteMany: vi.fn() },
   }
-  return { prisma: { $transaction: vi.fn(async (callback) => callback(tx)) }, tx }
+  return {
+    prisma: {
+      $transaction: vi.fn(async (callback) => callback(tx)),
+      club: { findFirst: vi.fn() },
+      club_manager: { findFirst: vi.fn() },
+    },
+    tx,
+  }
 })
 
 vi.mock('../provider', () => ({
@@ -26,6 +33,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   tx.club.findFirst.mockResolvedValue({ status: 'PENDING' })
   tx.club_manager.findFirst.mockResolvedValue({ id: 1 })
+  prisma.club.findFirst.mockResolvedValue({ status: 'PENDING', evidence_image_keys: [] })
+  prisma.club_manager.findFirst.mockResolvedValue({ id: 1 })
 })
 
 describe('ClubService Prisma registration deletion', () => {
@@ -58,7 +67,7 @@ describe('ClubService Prisma registration deletion', () => {
   })
 
   it('does not write when the club is missing', async () => {
-    tx.club.findFirst.mockResolvedValueOnce(null)
+    prisma.club.findFirst.mockResolvedValueOnce(null)
     await expect(
       new ClubService().deleteManagedClub(clubUuid, serviceUserId),
     ).rejects.toBeInstanceOf(NotFoundError)
@@ -67,7 +76,7 @@ describe('ClubService Prisma registration deletion', () => {
   })
 
   it('does not write when the requester is not the active manager', async () => {
-    tx.club_manager.findFirst.mockResolvedValueOnce(null)
+    prisma.club_manager.findFirst.mockResolvedValueOnce(null)
     await expect(
       new ClubService().deleteManagedClub(clubUuid, serviceUserId),
     ).rejects.toBeInstanceOf(ForbiddenError)
@@ -75,7 +84,7 @@ describe('ClubService Prisma registration deletion', () => {
   })
 
   it('does not delete an approved club', async () => {
-    tx.club.findFirst.mockResolvedValueOnce({ status: 'APPROVED' })
+    prisma.club.findFirst.mockResolvedValueOnce({ status: 'APPROVED', evidence_image_keys: [] })
     await expect(
       new ClubService().deleteManagedClub(clubUuid, serviceUserId),
     ).rejects.toBeInstanceOf(ConflictError)

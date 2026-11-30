@@ -32,6 +32,7 @@ export const ENV = {
     ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID ?? '',
     SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY ?? '',
     CLUB_IMAGE_BUCKET: 'club-image',
+    ADMIN_EVIDENCE_BUCKET: 'admin-evidence-image',
     GET_CLUB_IMAGE_PATH: (filename: string) => `https://cdn.all-clear.cc/club%2F${filename}`,
     DEFAULT_CLUB_IMAGE: 'https://cdn.all-clear.cc/default.png',
   },

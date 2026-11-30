@@ -1,4 +1,9 @@
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3'
 import { Upload } from '@aws-sdk/lib-storage'
 import type * as Stream from 'stream'
 import { PassThrough } from 'stream'
@@ -49,5 +54,51 @@ export const uploadClubImageStream = async (
   } catch (e) {
     console.error(e)
     throw e
+  }
+}
+
+export const uploadAdminEvidenceImageStream = async (
+  key: string,
+  readableStream: Stream,
+  mimetype: string,
+) => {
+  const passThroughStream = new PassThrough()
+  const upload = new Upload({
+    client: S3,
+    params: {
+      Body: passThroughStream,
+      Bucket: ENV.R2.ADMIN_EVIDENCE_BUCKET,
+      Key: key,
+      ContentType: mimetype,
+    },
+    queueSize: 2,
+    partSize: 1024 * 1024 * 5,
+    leavePartsOnError: false,
+  })
+  readableStream.pipe(passThroughStream)
+  return upload.done()
+}
+
+export const deleteAdminEvidenceImage = async (key: string) => {
+  await S3.send(
+    new DeleteObjectCommand({
+      Bucket: ENV.R2.ADMIN_EVIDENCE_BUCKET,
+      Key: key,
+    }),
+  )
+}
+
+export const getAdminEvidenceImage = async (key: string) => {
+  const response = await S3.send(
+    new GetObjectCommand({
+      Bucket: ENV.R2.ADMIN_EVIDENCE_BUCKET,
+      Key: key,
+    }),
+  )
+  if (!response.Body) throw new Error('Evidence image body is empty')
+  const bytes = await response.Body.transformToByteArray()
+  return {
+    body: Buffer.from(bytes),
+    contentType: response.ContentType ?? 'application/octet-stream',
   }
 }

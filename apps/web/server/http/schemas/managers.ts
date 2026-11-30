@@ -45,6 +45,7 @@ export const ClubManagerRequestSchema = z
     name: z.string().trim().nonempty(),
     phone: z.string().trim().nonempty(),
     student_id: z.string().trim().nonempty(),
+    evidence_image_keys: z.array(z.string().min(1)).min(1).max(5),
   })
   .openapi('ClubManagerRequest')
 
@@ -130,6 +131,7 @@ export type ClubData = z.infer<typeof ClubDataSchema>
 export const ClubRegisterRequestSchema = z
   .object({
     club_data: ClubDataSchema,
+    evidence_image_keys: z.array(z.string().min(1)).min(1).max(5),
     manager_data: z.object({
       name: z.string().trim().nonempty(),
       phone: z.string().trim().nonempty(),
