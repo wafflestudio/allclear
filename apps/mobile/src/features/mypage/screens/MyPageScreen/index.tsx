@@ -328,7 +328,9 @@ const MyPageScreen = () => {
 				club.managementStatus === "MANAGER_REQUEST_REJECTED" && club.hasManager;
 
 			return (
-				<View style={styles.manageClubButtons}>
+				<View
+					style={[styles.manageClubButtons, styles.manageClubRejectedButtons]}
+				>
 					<TouchableOpacity
 						style={styles.manageClubBtnOutline}
 						activeOpacity={0.7}
@@ -337,6 +339,13 @@ const MyPageScreen = () => {
 						}}
 					>
 						<Text style={styles.manageClubBtnOutlineText}>반려 사유 확인</Text>
+					</TouchableOpacity>
+					<TouchableOpacity
+						style={styles.manageClubBtnOutline}
+						activeOpacity={0.7}
+						onPress={() => setCancelRequestClub(club)}
+					>
+						<Text style={styles.manageClubBtnOutlineText}>신청취소</Text>
 					</TouchableOpacity>
 					<TouchableOpacity
 						style={[
@@ -353,7 +362,7 @@ const MyPageScreen = () => {
 								isResubmissionDisabled && styles.manageClubBtnDisabledText,
 							]}
 						>
-							다시 신청하기
+							재신청
 						</Text>
 					</TouchableOpacity>
 				</View>
@@ -563,7 +572,7 @@ const MyPageScreen = () => {
 				}
 				title="반려 사유"
 				description={rejectionReason}
-				buttonLabel="다시 신청"
+				buttonLabel="재신청하기"
 				onButtonPress={() => {
 					if (!rejectionReasonClub) return;
 					setRejectionReasonModal((current) =>
@@ -705,6 +714,9 @@ const styles = StyleSheet.create({
 		flexDirection: "row",
 		alignItems: "center",
 		gap: s(10),
+	},
+	manageClubRejectedButtons: {
+		gap: s(8),
 	},
 	manageClubBtnOutline: {
 		flex: 1,
