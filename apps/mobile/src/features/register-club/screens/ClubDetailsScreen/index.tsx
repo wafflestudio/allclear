@@ -43,6 +43,7 @@ type Props = {
 	onPrevious: () => void;
 	isLoading?: boolean;
 	progress?: number;
+	nextLabel?: string;
 	focusTarget?: RegisterClubFocusTarget;
 };
 
@@ -53,6 +54,7 @@ export const ClubDetailsScreen = ({
 	onPrevious,
 	isLoading = false,
 	progress,
+	nextLabel,
 	focusTarget,
 }: Props) => {
 	const scrollViewRef = useRef<ScrollView>(null);
@@ -459,6 +461,7 @@ export const ClubDetailsScreen = ({
 					onPrevious={onPrevious}
 					onNext={onComplete}
 					isNextDisabled={!isComplete || isLoading}
+					nextLabel={nextLabel}
 					progress={progress}
 				/>
 			</KeyboardAvoidingView>

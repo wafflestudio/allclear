@@ -18,6 +18,7 @@ type Props = {
 	onNext: () => void;
 	onPrevious: () => void;
 	progress?: number;
+	nextLabel?: string;
 	focusTarget?: RegisterClubFocusTarget;
 };
 
@@ -28,6 +29,7 @@ export const EvidenceInfoScreen = ({
 	onNext,
 	onPrevious,
 	progress,
+	nextLabel,
 	focusTarget,
 }: Props) => {
 	const scrollViewRef = useRef<ScrollView>(null);
@@ -103,6 +105,7 @@ export const EvidenceInfoScreen = ({
 				onPrevious={onPrevious}
 				onNext={onNext}
 				isNextDisabled={evidenceImages.length === 0}
+				nextLabel={nextLabel}
 				progress={progress}
 			/>
 		</SafeAreaView>

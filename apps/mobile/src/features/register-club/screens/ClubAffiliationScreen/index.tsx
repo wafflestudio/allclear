@@ -33,6 +33,7 @@ type Props = {
 	onNext: () => void;
 	onPrevious: () => void;
 	progress?: number;
+	nextLabel?: string;
 	focusTarget?: RegisterClubFocusTarget;
 };
 
@@ -42,6 +43,7 @@ export const ClubAffiliationScreen = ({
 	onNext,
 	onPrevious,
 	progress,
+	nextLabel,
 	focusTarget,
 }: Props) => {
 	const scrollViewRef = useRef<ScrollView>(null);
@@ -197,6 +199,7 @@ export const ClubAffiliationScreen = ({
 				onPrevious={onPrevious}
 				onNext={onNext}
 				isNextDisabled={!isComplete}
+				nextLabel={nextLabel}
 				progress={progress}
 			/>
 		</SafeAreaView>

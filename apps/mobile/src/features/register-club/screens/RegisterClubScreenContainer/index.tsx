@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import Toast from "react-native-toast-message";
 import type { User } from "@/entities/user";
 import { RegisterClubConfirmModal } from "@/features/register-club/components/RegisterClubConfirmModal";
+import { RegisterClubEditConfirmModal } from "@/features/register-club/components/RegisterClubEditConfirmModal";
 import { useRegisterClub } from "@/features/register-club/hooks/useRegisterClub";
 import { ApplicationReviewScreen } from "@/features/register-club/screens/ApplicationReviewScreen";
 import { ApplicationSubmittedScreen } from "@/features/register-club/screens/ApplicationSubmittedScreen";
@@ -76,6 +77,7 @@ export const RegisterClubScreenContainer = () => {
 	const [evidenceImages, setEvidenceImages] = useState<EditableImage[]>([]);
 	const [focusTarget, setFocusTarget] = useState<RegisterClubFocusTarget>();
 	const [showConfirm, setShowConfirm] = useState(false);
+	const [showEditSaveConfirm, setShowEditSaveConfirm] = useState(false);
 	const { openBottomSheet: openLoginSheet } = useLoginBottomSheet();
 
 	useEffect(() => {
@@ -125,8 +127,18 @@ export const RegisterClubScreenContainer = () => {
 	};
 
 	const handleNext = () => {
+		if (focusTarget) {
+			setShowEditSaveConfirm(true);
+			return;
+		}
 		setFocusTarget(undefined);
 		setCurrentStep((prev) => Math.min(prev + 1, 6));
+	};
+
+	const handleEditSave = () => {
+		setShowEditSaveConfirm(false);
+		setFocusTarget(undefined);
+		setCurrentStep(6);
 	};
 
 	const handlePrevious = () => {
@@ -205,6 +217,7 @@ export const RegisterClubScreenContainer = () => {
 			key="step1"
 			formData={formData}
 			focusTarget={focusTarget}
+			nextLabel={focusTarget ? "수정완료" : undefined}
 			onFormDataChange={handleFormDataChange}
 			onNext={handleNext}
 			onPrevious={handlePrevious}
@@ -212,6 +225,7 @@ export const RegisterClubScreenContainer = () => {
 		<CategorySelectionScreen
 			key="step2"
 			formData={formData}
+			nextLabel={focusTarget ? "수정완료" : undefined}
 			onFormDataChange={handleFormDataChange}
 			onNext={handleNext}
 			onPrevious={handlePrevious}
@@ -220,6 +234,7 @@ export const RegisterClubScreenContainer = () => {
 			key="step3"
 			formData={formData}
 			focusTarget={focusTarget}
+			nextLabel={focusTarget ? "수정완료" : undefined}
 			onFormDataChange={handleFormDataChange}
 			onNext={handleNext}
 			onPrevious={handlePrevious}
@@ -228,6 +243,7 @@ export const RegisterClubScreenContainer = () => {
 			key="step4"
 			formData={formData}
 			focusTarget={focusTarget}
+			nextLabel={focusTarget ? "수정완료" : undefined}
 			onFormDataChange={handleFormDataChange}
 			onComplete={handleNext}
 			onPrevious={handlePrevious}
@@ -237,6 +253,7 @@ export const RegisterClubScreenContainer = () => {
 			key="step5"
 			clubName={formData.clubName}
 			focusTarget={focusTarget}
+			nextLabel={focusTarget ? "수정완료" : undefined}
 			evidenceImages={evidenceImages}
 			onEvidenceImagesChange={setEvidenceImages}
 			onNext={handleNext}
@@ -276,6 +293,11 @@ export const RegisterClubScreenContainer = () => {
 				isLoading={isLoading}
 				onCancel={() => setShowConfirm(false)}
 				onConfirm={handleComplete}
+			/>
+			<RegisterClubEditConfirmModal
+				visible={showEditSaveConfirm}
+				onCancel={() => setShowEditSaveConfirm(false)}
+				onSave={handleEditSave}
 			/>
 		</>
 	);
