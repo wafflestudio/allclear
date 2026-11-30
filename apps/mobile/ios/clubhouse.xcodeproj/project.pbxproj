@@ -10,6 +10,7 @@
 		00E356F31AD99517003FC87E /* clubhouseTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 00E356F21AD99517003FC87E /* clubhouseTests.m */; };
 		01AA82F9197834E81A40C361 /* libPods-clubhouse-clubhouseTests.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 32BC1C99F99A19CDA97835C4 /* libPods-clubhouse-clubhouseTests.a */; };
 		13B07FBC1A68108700A75B9A /* AppDelegate.mm in Sources */ = {isa = PBXBuildFile; fileRef = 13B07FB01A68108700A75B9A /* AppDelegate.mm */; };
+		3EA521DE2CF1000100C680E1 /* SceneDelegate.mm in Sources */ = {isa = PBXBuildFile; fileRef = 3EA521DE2CF1000100C680E2 /* SceneDelegate.mm */; };
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
 		13B07FC11A68108700A75B9A /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 13B07FB71A68108700A75B9A /* main.m */; };
 		34A037727FEA49CEAA5C2049 /* Pretendard-ExtraBold.otf in Resources */ = {isa = PBXBuildFile; fileRef = 92A1634FA29B43DE9584DE5A /* Pretendard-ExtraBold.otf */; };
@@ -64,6 +65,7 @@
 		13B07F961A680F5B00A75B9A /* (Debug) allclear.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "(Debug) allclear.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		13B07FAF1A68108700A75B9A /* AppDelegate.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = AppDelegate.h; path = clubhouse/AppDelegate.h; sourceTree = "<group>"; };
 		13B07FB01A68108700A75B9A /* AppDelegate.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = AppDelegate.mm; path = clubhouse/AppDelegate.mm; sourceTree = "<group>"; };
+		3EA521DE2CF1000100C680E2 /* SceneDelegate.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = SceneDelegate.mm; path = clubhouse/SceneDelegate.mm; sourceTree = "<group>"; };
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = clubhouse/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = clubhouse/Info.plist; sourceTree = "<group>"; };
 		13B07FB71A68108700A75B9A /* main.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = main.m; path = clubhouse/main.m; sourceTree = "<group>"; };
@@ -165,6 +167,7 @@
 				6D9BA7802A9B40F500CAE343 /* SplashScreen.storyboard */,
 				13B07FAF1A68108700A75B9A /* AppDelegate.h */,
 				13B07FB01A68108700A75B9A /* AppDelegate.mm */,
+				3EA521DE2CF1000100C680E2 /* SceneDelegate.mm */,
 				13B07FB51A68108700A75B9A /* Images.xcassets */,
 				6D2E94712B7219B500CABF12 /* GoogleService-Info.plist */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
@@ -579,6 +582,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				13B07FBC1A68108700A75B9A /* AppDelegate.mm in Sources */,
+				3EA521DE2CF1000100C680E1 /* SceneDelegate.mm in Sources */,
 				13B07FC11A68108700A75B9A /* main.m in Sources */,
 				6D1A1EAD2B55454E00E909F1 /* SwiftBridge.swift in Sources */,
 			);
