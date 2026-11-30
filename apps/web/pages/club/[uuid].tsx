@@ -160,7 +160,7 @@ const ClubDetailPage = ({ club }: Props) => {
               onClick={() => openClubInApp(club.uuid)}
               className="h-12 w-full rounded-xl bg-[#874FFF] text-[16px] font-semibold text-white active:bg-[#4F2E94]"
             >
-              올클리어 앱에서 보기
+              올클 앱에서 보기
             </button>
           </div>
         </div>
