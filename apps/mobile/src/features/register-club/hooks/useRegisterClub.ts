@@ -8,8 +8,6 @@ import type {
 import { serviceContext } from "@/shared/contexts/serviceContext";
 
 const DEFAULT_ERROR_MESSAGE = "동아리 등록 중 오류가 발생했습니다";
-const MISSING_CLUB_UUID_MESSAGE =
-	"동아리 등록 응답에서 동아리 ID를 찾지 못했어요";
 const IMAGE_UPLOAD_ERROR_MESSAGE =
 	"동아리 등록은 완료됐지만 대표 이미지를 업로드하지 못했어요. 관리 화면에서 다시 등록해주세요";
 const ACTIVITY_IMAGE_UPLOAD_ERROR_MESSAGE =
@@ -39,6 +37,7 @@ type RegisterClubMutationRequest = {
 	request: RegisterClubRequest;
 	imageFile?: RegisterClubImageFile | null;
 	activityImageFiles?: RegisterClubImageFile[];
+	evidenceImageFiles: RegisterClubImageFile[];
 };
 
 export const useRegisterClub = ({ onSuccess, onFailure }: Callbacks) => {
@@ -49,20 +48,31 @@ export const useRegisterClub = ({ onSuccess, onFailure }: Callbacks) => {
 			request,
 			imageFile,
 			activityImageFiles = [],
+			evidenceImageFiles,
 		}: RegisterClubMutationRequest) => {
-			const response = await clubService.registerClub(request);
-
-			if (
-				response?.success !== true ||
-				(!imageFile && activityImageFiles.length === 0)
-			) {
-				return response;
+			const evidenceKeys: string[] = [];
+			try {
+				for (const file of evidenceImageFiles) {
+					const uploaded = await clubService.uploadEvidenceImage({
+						...file,
+					});
+					evidenceKeys.push(uploaded.key);
+				}
+			} catch (error) {
+				if (evidenceKeys.length > 0) {
+					await clubService
+						.deleteEvidenceImages(evidenceKeys)
+						.catch(() => undefined);
+				}
+				throw error;
 			}
-
+			const response = await clubService.registerClub({
+				...request,
+				evidence_image_keys: evidenceKeys,
+			});
+			if (response?.success !== true) return response;
 			const clubId = response.data?.club?.uuid;
-			if (!clubId) {
-				throw new Error(MISSING_CLUB_UUID_MESSAGE);
-			}
+			if (!clubId) return response;
 
 			if (imageFile) {
 				try {
