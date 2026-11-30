@@ -137,7 +137,9 @@ export const RegisterClubScreenContainer = () => {
 	const handleEdit = (target: RegisterClubFocusTarget) => {
 		const targetStep: Record<RegisterClubFocusTarget, number> = {
 			clubName: 1,
+			category: 2,
 			department: 3,
+			shortIntro: 3,
 			recruitType: 4,
 			minActivityPeriod: 4,
 			hasDongbang: 4,

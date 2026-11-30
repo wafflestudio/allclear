@@ -1,4 +1,4 @@
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ApplicationSummaryCard } from "@/features/register-club/components/ApplicationSummaryCard";
 import { FormNavigationButtons } from "@/features/register-club/components/FormNavigationButtons";
@@ -28,7 +28,7 @@ export const ApplicationReviewScreen = ({
 	progress,
 }: Props) => (
 	<SafeAreaView edges={["top", "left", "right"]} style={styles.container}>
-		<ScrollView contentContainerStyle={styles.content}>
+		<View style={styles.content}>
 			<Text style={styles.title}>
 				<Text style={styles.clubName}>{formData.clubName}</Text>의{"\n"}
 				신청 내용을 확인해주세요
@@ -49,7 +49,7 @@ export const ApplicationReviewScreen = ({
 					진행 상황은 마이 → 동아리 운영진에서 확인할 수 있어요.
 				</NoticeCard>
 			</View>
-		</ScrollView>
+		</View>
 		<FormNavigationButtons
 			onPrevious={onPrevious}
 			onNext={onNext}
@@ -65,6 +65,7 @@ const styles = StyleSheet.create({
 		backgroundColor: Colors.WHITE,
 	},
 	content: {
+		flex: 1,
 		paddingHorizontal: s(20),
 		paddingTop: vs(20),
 		paddingBottom: vs(24),
@@ -85,6 +86,8 @@ const styles = StyleSheet.create({
 		marginTop: vs(16),
 	},
 	summary: {
+		flex: 1,
+		minHeight: 0,
 		marginTop: vs(16),
 	},
 });

@@ -1,4 +1,11 @@
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+	Image,
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	Text,
+	View,
+} from "react-native";
 import type { RegisterClubFormData } from "@/features/register-club/types";
 import type { RegisterClubFocusTarget } from "@/features/register-club/types/focus";
 import { Colors } from "@/shared/constants/colors";
@@ -61,9 +68,19 @@ export const ApplicationSummaryCard = ({
 			target: "clubName",
 		},
 		{
+			label: "카테고리",
+			value: formData.selectedCategories.join(", ") || "없음",
+			target: "category",
+		},
+		{
 			label: "동아리 소속",
 			value: formData.department || "없음",
 			target: "department",
+		},
+		{
+			label: "한 줄 소개",
+			value: formData.shortIntro || "없음",
+			target: "shortIntro",
 		},
 		{
 			label: "모집 형태",
@@ -99,31 +116,37 @@ export const ApplicationSummaryCard = ({
 
 	return (
 		<View style={styles.card}>
-			<View style={styles.divider} />
-			{rows.map((row) => (
-				<View key={row.label}>
-					<SummaryRow {...row} onEdit={onEdit} />
-					<View style={styles.divider} />
-				</View>
-			))}
-			<View style={styles.attachmentNames}>
-				{evidenceImages.map((image, index) => (
-					<Text key={image.id} style={styles.attachmentName}>
-						{image.file?.name ?? `증빙자료 ${index + 1}`}
-					</Text>
+			<ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
+				<View style={styles.divider} />
+				{rows.map((row) => (
+					<View key={row.label}>
+						<SummaryRow {...row} onEdit={onEdit} />
+						<View style={styles.divider} />
+					</View>
 				))}
-			</View>
+				<View style={styles.attachmentNames}>
+					{evidenceImages.map((image, index) => (
+						<Text key={image.id} style={styles.attachmentName}>
+							{image.file?.name ?? `증빙자료 ${index + 1}`}
+						</Text>
+					))}
+				</View>
+			</ScrollView>
 		</View>
 	);
 };
 
 const styles = StyleSheet.create({
 	card: {
+		flex: 1,
 		backgroundColor: Colors.WHITE,
 		borderColor: Colors.BODYTEXT_DISABLED,
 		borderRadius: s(12),
 		borderWidth: 1,
 		padding: s(20),
+	},
+	scroll: {
+		flex: 1,
 	},
 	divider: {
 		height: 1,
