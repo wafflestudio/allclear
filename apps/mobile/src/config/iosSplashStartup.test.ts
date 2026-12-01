@@ -6,6 +6,14 @@ const appDelegate = readFileSync(
 	resolve(mobileRoot, "ios/clubhouse/AppDelegate.mm"),
 	"utf8",
 );
+const sceneDelegate = readFileSync(
+	resolve(mobileRoot, "ios/clubhouse/SceneDelegate.mm"),
+	"utf8",
+);
+const iosInfoPlist = readFileSync(
+	resolve(mobileRoot, "ios/clubhouse/Info.plist"),
+	"utf8",
+);
 const mainActivity = readFileSync(
 	resolve(
 		mobileRoot,
@@ -23,8 +31,21 @@ const entrySplashScreen = readFileSync(
 );
 
 describe("native splash startup", () => {
+	it("declares the UIKit scene required to launch on iOS 27", () => {
+		expect(iosInfoPlist).toContain("<key>UIApplicationSceneManifest</key>");
+		expect(iosInfoPlist).toMatch(
+			/<key>UISceneDelegateClassName<\/key>\s*<string>SceneDelegate<\/string>/,
+		);
+		expect(appDelegate).toContain(
+			"self.automaticallyLoadReactNativeWindow = NO",
+		);
+	});
+
 	it("keeps the iOS launch screen visible until the JS clone is ready", () => {
-		expect(appDelegate).toContain("[RNSplashScreen show]");
+		expect(appDelegate).not.toContain("[RNSplashScreen show]");
+		expect(sceneDelegate).toContain(
+			"[RNSplashScreen showSplashView:splashView inRootView:rootView]",
+		);
 		expect(entrySplashScreen).toContain(
 			"onLayout={() => setSplashCloneLaidOut(true)}",
 		);
