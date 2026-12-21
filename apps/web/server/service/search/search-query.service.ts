@@ -8,6 +8,9 @@ import { getCollegeMajorAliasTargets } from './college-major-aliases'
 import type { SearchFilters } from './search.types'
 import { buildSearchFilter } from './search-filter'
 
+// biome-ignore lint/complexity/useRegexLiterals: The ES5 TypeScript target rejects the Unicode flag in regex literals.
+const NON_ALPHANUMERIC = new RegExp('[^\\p{L}\\p{N}]', 'gu')
+
 @Service
 export class SearchQueryService {
   async search(query: string, filters: SearchFilters = {}): Promise<ClubDomainSource[]> {
@@ -58,7 +61,7 @@ export class SearchQueryService {
   }
 
   private async findNormalizedClubNameIds(query: string): Promise<string[]> {
-    const normalizedQuery = query.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
+    const normalizedQuery = query.replace(NON_ALPHANUMERIC, '').toLowerCase()
     if ([...normalizedQuery].length < 2) return []
 
     const rows = await getPrismaClient().$queryRaw<Array<{ uuid: string }>>`
