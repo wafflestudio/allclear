@@ -20,7 +20,7 @@ export class SearchQueryService {
     }
 
     const majorIds = await this.findMatchingCollegeMajorIds(query)
-    const [textMatches, majorMatches] = await Promise.all([
+    const [textMatches, majorMatches, normalizedNameIds] = await Promise.all([
       prisma.club.findMany({
         where: {
           AND: [
@@ -41,12 +41,33 @@ export class SearchQueryService {
             where: { AND: [baseWhere, { college_major_id: { in: majorIds } }] },
           })
         : Promise.resolve([]),
+      this.findNormalizedClubNameIds(query),
     ])
+    const normalizedNameMatches = normalizedNameIds.length
+      ? await prisma.club.findMany({
+          where: { AND: [baseWhere, { uuid: { in: normalizedNameIds } }] },
+        })
+      : []
 
     const uniqueClubs = Array.from(
-      new Map([...textMatches, ...majorMatches].map((club) => [club.uuid, club])).values(),
+      new Map(
+        [...textMatches, ...majorMatches, ...normalizedNameMatches].map((club) => [club.uuid, club]),
+      ).values(),
     )
     return this.toClubDomainSources(uniqueClubs)
+  }
+
+  private async findNormalizedClubNameIds(query: string): Promise<string[]> {
+    const normalizedQuery = query.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
+    if ([...normalizedQuery].length < 2) return []
+
+    const rows = await getPrismaClient().$queryRaw<Array<{ uuid: string }>>`
+      SELECT uuid FROM club
+      WHERE status = ${PUBLIC_CLUB_STATUS}
+        AND deleted_at IS NULL
+        AND strpos(lower(regexp_replace(name, '[^[:alnum:]가-힣ㄱ-ㅎㅏ-ㅣ]+', '', 'g')), ${normalizedQuery}) > 0
+    `
+    return rows.map(({ uuid }) => uuid)
   }
 
   async searchAll(filters: SearchFilters = {}): Promise<ClubDomainSource[]> {
