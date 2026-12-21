@@ -79,13 +79,8 @@ export class SearchService {
       return { clubs: [], correctedQuery: null, isTypoCorrected: false }
     }
 
-    const centralQuery = getCentralAffiliationQuery(query)
-    const [{ exactClubs, clubs: keywordClubs }, centralClubs] = await Promise.all([
-      this.runSearchVariants(searchQuery, options),
-      centralQuery === null ? Promise.resolve([]) : this.runCentralSearch(centralQuery, options),
-    ])
-    const clubs = this.mergeClubs(keywordClubs, centralClubs, searchQuery, options)
-    if (exactClubs.length > 0) {
+    const clubs = await this.runSearchRules(query, options)
+    if (clubs.length > 0) {
       return {
         clubs,
         correctedQuery: null,
@@ -95,7 +90,7 @@ export class SearchService {
 
     const correctedQuery = await this.typoCorrectionService.findCorrectedQuery(searchQuery)
     if (correctedQuery && correctedQuery !== searchQuery) {
-      const correctedClubs = await this.runSearch(correctedQuery, options)
+      const correctedClubs = await this.runSearchRules(correctedQuery, options)
       if (correctedClubs.length > 0) {
         return {
           clubs: this.mergeClubs(clubs, correctedClubs, searchQuery, options),
@@ -112,10 +107,22 @@ export class SearchService {
     }
   }
 
+  private async runSearchRules(query: string, options: SearchOptions): Promise<SearchClub[]> {
+    const searchQuery = removeIgnoredSearchTerms(query)
+    if (!searchQuery.trim()) return []
+
+    const centralQuery = getCentralAffiliationQuery(query)
+    const [keywordClubs, centralClubs] = await Promise.all([
+      this.runSearchVariants(searchQuery, options),
+      centralQuery === null ? Promise.resolve([]) : this.runCentralSearch(centralQuery, options),
+    ])
+    return this.mergeClubs(keywordClubs, centralClubs, searchQuery, options)
+  }
+
   private async runSearchVariants(
     query: string,
     options: SearchOptions,
-  ): Promise<{ exactClubs: SearchClub[]; clubs: SearchClub[] }> {
+  ): Promise<SearchClub[]> {
     const hakgwaQuery = replaceHakgwaSuffix(query)
     const queries = [
       ...new Set([
@@ -136,15 +143,12 @@ export class SearchService {
         return { phrase, terms }
       }),
     )
-    return {
-      exactClubs: matches[0].phrase,
-      clubs: this.mergeClubs(
-        matches.flatMap(({ phrase, terms }) => [...phrase, ...terms]),
-        [],
-        query,
-        options,
-      ),
-    }
+    return this.mergeClubs(
+      matches.flatMap(({ phrase, terms }) => [...phrase, ...terms]),
+      [],
+      query,
+      options,
+    )
   }
 
   private async runCentralSearch(query: string, options: SearchOptions): Promise<SearchClub[]> {
@@ -165,7 +169,7 @@ export class SearchService {
     }
 
     const searchQuery = removeIgnoredSearchTerms(query)
-    return (await this.runSearchVariants(searchQuery, centralOptions)).clubs
+    return this.runSearchVariants(searchQuery, centralOptions)
   }
 
   private async runSearch(query: string, options: SearchOptions): Promise<SearchClub[]> {

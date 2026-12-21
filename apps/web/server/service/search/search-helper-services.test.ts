@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { prisma, toClubDomain } = vi.hoisted(() => ({
   prisma: {
     club: { findMany: vi.fn() },
+    college_major: { findMany: vi.fn() },
     club_manager: { findMany: vi.fn() },
   },
   toClubDomain: vi.fn((club: { uuid: string }, review: unknown) => ({
@@ -46,14 +47,11 @@ it('keeps phrase matches and deduplicates word matches', async () => {
   expect(findCorrectedQuery).not.toHaveBeenCalled()
 })
 
-it('keeps typo-corrected matches even when word matches exist', async () => {
+it('does not correct a query when word matches exist', async () => {
   const service = new SearchService()
-  const search = vi
-    .fn()
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([{ uuid: 'corrected' }])
+  const search = vi.fn().mockResolvedValue([])
   const searchTerms = vi.fn().mockResolvedValue([{ uuid: 'cross-field' }])
-  const findCorrectedQuery = vi.fn().mockResolvedValue('물리 밴드')
+  const findCorrectedQuery = vi.fn()
   Object.defineProperties(service, {
     searchQueryService: { value: { search, searchTerms } },
     searchLogService: { value: { logSearch: vi.fn() } },
@@ -63,11 +61,11 @@ it('keeps typo-corrected matches even when word matches exist', async () => {
   })
 
   await expect(service.searchWithTypoCorrection('물리 밴드드')).resolves.toEqual({
-    clubs: [{ uuid: 'cross-field' }, { uuid: 'corrected' }],
-    correctedQuery: '물리 밴드',
-    isTypoCorrected: true,
+    clubs: [{ uuid: 'cross-field' }],
+    correctedQuery: null,
+    isTypoCorrected: false,
   })
-  expect(findCorrectedQuery).toHaveBeenCalledWith('물리 밴드드')
+  expect(findCorrectedQuery).not.toHaveBeenCalled()
 })
 
 describe('SearchTypoCorrectionService with Prisma', () => {
@@ -80,6 +78,7 @@ describe('SearchTypoCorrectionService with Prisma', () => {
     prisma.club.findMany.mockResolvedValue([
       { name: 'music', short_description: 'club activities' },
     ])
+    prisma.college_major.findMany.mockResolvedValue([])
     await expect(new SearchTypoCorrectionService().findCorrectedQuery('musc')).resolves.toBe(
       'music',
     )

@@ -92,3 +92,13 @@ for (const [name, aliases] of aliasesByCollegeMajorName) {
 export function getCollegeMajorAliasTargets(term: string): readonly string[] {
   return collegeMajorNamesByAlias.get(term.toLowerCase()) ?? []
 }
+
+export function getCollegeMajorCorrectionTerms(names: readonly string[]): string[] {
+  const availableNames = new Set(names)
+  return [
+    ...names,
+    ...aliasesByCollegeMajorName.flatMap(([name, aliases]) =>
+      availableNames.has(name) ? aliases.filter((alias) => alias.length >= 3) : [],
+    ),
+  ]
+}
