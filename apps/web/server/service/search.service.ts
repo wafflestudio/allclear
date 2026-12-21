@@ -48,6 +48,12 @@ function replaceGeneralSearchAliases(query: string): string {
 
 function getCentralAffiliationQuery(query: string): string | null {
   const trimmedQuery = query.trim()
+  const fullTerm = /(?:^|\s)중앙\s*동아리(?=\s|$)/.exec(trimmedQuery)
+  if (fullTerm !== null) {
+    return `${trimmedQuery.slice(0, fullTerm.index)} ${trimmedQuery.slice(fullTerm.index + fullTerm[0].length)}`
+      .trim()
+      .replace(/\s+/g, ' ')
+  }
   const prefix = /^중앙(?:\s*동아리)?/.exec(trimmedQuery)?.[0]
   return prefix === undefined ? null : trimmedQuery.slice(prefix.length).trim()
 }
