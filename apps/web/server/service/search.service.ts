@@ -13,6 +13,7 @@ import { SearchSortService } from './search/search-sort.service'
 import { SearchTypoCorrectionService } from './search/search-typo-correction.service'
 
 const IGNORED_SEARCH_TERMS = new Set(['서울대', '서울대학교', '동아리'])
+const CENTRAL_AFFILIATION_TYPE = '중앙동아리'
 
 function removeIgnoredSearchTerms(query: string): string {
   const terms = query.trim().split(/\s+/)
@@ -31,6 +32,12 @@ function replaceHakgwaSuffix(query: string): string {
   return terms
     .map((term) => (term.length > 2 && term.endsWith('학과') ? term.slice(0, -1) : term))
     .join(' ')
+}
+
+function getCentralAffiliationQuery(query: string): string | null {
+  const trimmedQuery = query.trim()
+  const prefix = /^중앙(?:\s*동아리)?/.exec(trimmedQuery)?.[0]
+  return prefix === undefined ? null : trimmedQuery.slice(prefix.length).trim()
 }
 
 @Service
@@ -60,22 +67,12 @@ export class SearchService {
       return { clubs: [], correctedQuery: null, isTypoCorrected: false }
     }
 
-    const variantQuery = replaceHakgwaSuffix(searchQuery)
-    const hasVariant = variantQuery !== searchQuery
-    const [exactClubs, termClubs, variantExactClubs, variantTermClubs] = await Promise.all([
-      this.runSearch(searchQuery, options),
-      /\s/.test(searchQuery.trim()) ? this.runTermSearch(searchQuery, options) : Promise.resolve([]),
-      hasVariant ? this.runSearch(variantQuery, options) : Promise.resolve([]),
-      hasVariant && /\s/.test(variantQuery.trim())
-        ? this.runTermSearch(variantQuery, options)
-        : Promise.resolve([]),
+    const centralQuery = getCentralAffiliationQuery(query)
+    const [{ exactClubs, clubs: keywordClubs }, centralClubs] = await Promise.all([
+      this.runSearchVariants(searchQuery, options),
+      centralQuery === null ? Promise.resolve([]) : this.runCentralSearch(centralQuery, options),
     ])
-    const clubs = this.mergeClubs(
-      [...exactClubs, ...termClubs],
-      [...variantExactClubs, ...variantTermClubs],
-      searchQuery,
-      options,
-    )
+    const clubs = this.mergeClubs(keywordClubs, centralClubs, searchQuery, options)
     if (exactClubs.length > 0) {
       return {
         clubs,
@@ -101,6 +98,52 @@ export class SearchService {
       correctedQuery: null,
       isTypoCorrected: false,
     }
+  }
+
+  private async runSearchVariants(
+    query: string,
+    options: SearchOptions,
+  ): Promise<{ exactClubs: SearchClub[]; clubs: SearchClub[] }> {
+    const variantQuery = replaceHakgwaSuffix(query)
+    const hasVariant = variantQuery !== query
+    const [exactClubs, termClubs, variantExactClubs, variantTermClubs] = await Promise.all([
+      this.runSearch(query, options),
+      /\s/.test(query.trim()) ? this.runTermSearch(query, options) : Promise.resolve([]),
+      hasVariant ? this.runSearch(variantQuery, options) : Promise.resolve([]),
+      hasVariant && /\s/.test(variantQuery.trim())
+        ? this.runTermSearch(variantQuery, options)
+        : Promise.resolve([]),
+    ])
+    return {
+      exactClubs,
+      clubs: this.mergeClubs(
+        [...exactClubs, ...termClubs],
+        [...variantExactClubs, ...variantTermClubs],
+        query,
+        options,
+      ),
+    }
+  }
+
+  private async runCentralSearch(query: string, options: SearchOptions): Promise<SearchClub[]> {
+    if (
+      options.filters.affiliationType !== undefined &&
+      options.filters.affiliationType !== CENTRAL_AFFILIATION_TYPE
+    ) {
+      return []
+    }
+
+    const centralOptions: SearchOptions = {
+      ...options,
+      filters: { ...options.filters, affiliationType: CENTRAL_AFFILIATION_TYPE },
+    }
+    if (!query) {
+      const entities = await this.searchQueryService.searchAll(centralOptions.filters)
+      return this.hydratorService.toClubs(entities)
+    }
+
+    const searchQuery = removeIgnoredSearchTerms(query)
+    return (await this.runSearchVariants(searchQuery, centralOptions)).clubs
   }
 
   private async runSearch(query: string, options: SearchOptions): Promise<SearchClub[]> {

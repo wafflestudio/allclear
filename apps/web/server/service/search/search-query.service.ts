@@ -1,6 +1,6 @@
 import { PUBLIC_CLUB_STATUS } from 'server/domain/constants/club-status'
 import type { ClubDomainSource } from 'server/domain/model/Club'
-import type { Prisma } from 'server/infra/database/generated/prisma/client'
+import type { Prisma, club as PrismaClub } from 'server/infra/database/generated/prisma/client'
 import { getPrismaClient } from 'server/infra/database/prisma'
 import { toClubDomainSource } from 'server/infra/database/prisma-club-mapping'
 import { Service } from 'server/provider'
@@ -46,31 +46,15 @@ export class SearchQueryService {
     const uniqueClubs = Array.from(
       new Map([...textMatches, ...majorMatches].map((club) => [club.uuid, club])).values(),
     )
-    if (uniqueClubs.length === 0) {
-      return []
-    }
+    return this.toClubDomainSources(uniqueClubs)
+  }
 
-    // Prisma has no relation for college_major in the existing schema.
-    const collegeMajorIds = Array.from(
-      new Set(
-        uniqueClubs.map((club) => club.college_major_id).filter((id): id is number => id !== null),
-      ),
-    )
-    const collegeMajors = collegeMajorIds.length
-      ? await prisma.college_major.findMany({
-          where: { id: { in: collegeMajorIds }, deleted_at: null },
-          select: { id: true, college: true, major: true },
-        })
-      : []
-    const collegeMajorById = new Map(collegeMajors.map((major) => [major.id, major]))
-    return uniqueClubs.map((club) =>
-      toClubDomainSource(
-        club,
-        club.college_major_id === null
-          ? null
-          : (collegeMajorById.get(club.college_major_id) ?? null),
-      ),
-    )
+  async searchAll(filters: SearchFilters = {}): Promise<ClubDomainSource[]> {
+    const filter = await buildSearchFilter(filters)
+    const clubs = await getPrismaClient().club.findMany({
+      where: { status: PUBLIC_CLUB_STATUS, deleted_at: null, ...filter },
+    })
+    return this.toClubDomainSources(clubs)
   }
 
   async searchTerms(query: string, filters: SearchFilters = {}): Promise<ClubDomainSource[]> {
@@ -149,5 +133,29 @@ export class SearchQueryService {
       select: { id: true },
     })
     return collegeMajors.map((major) => major.id)
+  }
+
+  private async toClubDomainSources(clubs: PrismaClub[]): Promise<ClubDomainSource[]> {
+    if (clubs.length === 0) return []
+
+    // Prisma has no relation for college_major in the existing schema.
+    const collegeMajorIds = Array.from(
+      new Set(clubs.map((club) => club.college_major_id).filter((id): id is number => id !== null)),
+    )
+    const collegeMajors = collegeMajorIds.length
+      ? await getPrismaClient().college_major.findMany({
+          where: { id: { in: collegeMajorIds }, deleted_at: null },
+          select: { id: true, college: true, major: true },
+        })
+      : []
+    const collegeMajorById = new Map(collegeMajors.map((major) => [major.id, major]))
+    return clubs.map((club) =>
+      toClubDomainSource(
+        club,
+        club.college_major_id === null
+          ? null
+          : (collegeMajorById.get(club.college_major_id) ?? null),
+      ),
+    )
   }
 }
