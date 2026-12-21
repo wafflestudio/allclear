@@ -14,6 +14,10 @@ import { SearchTypoCorrectionService } from './search/search-typo-correction.ser
 
 const IGNORED_SEARCH_TERMS = new Set(['서울대', '서울대학교', '동아리'])
 const CENTRAL_AFFILIATION_TYPE = '중앙동아리'
+const GENERAL_SEARCH_ALIASES = new Map([
+  ['관악사', '기숙사'],
+  ['기숙사', '관악사'],
+])
 
 function removeIgnoredSearchTerms(query: string): string {
   const terms = query.trim().split(/\s+/)
@@ -32,6 +36,14 @@ function replaceHakgwaSuffix(query: string): string {
   return terms
     .map((term) => (term.length > 2 && term.endsWith('학과') ? term.slice(0, -1) : term))
     .join(' ')
+}
+
+function replaceGeneralSearchAliases(query: string): string {
+  const terms = query.trim().split(/\s+/)
+  if (!terms.some((term) => GENERAL_SEARCH_ALIASES.has(term))) {
+    return query
+  }
+  return terms.map((term) => GENERAL_SEARCH_ALIASES.get(term) ?? term).join(' ')
 }
 
 function getCentralAffiliationQuery(query: string): string | null {
@@ -104,21 +116,31 @@ export class SearchService {
     query: string,
     options: SearchOptions,
   ): Promise<{ exactClubs: SearchClub[]; clubs: SearchClub[] }> {
-    const variantQuery = replaceHakgwaSuffix(query)
-    const hasVariant = variantQuery !== query
-    const [exactClubs, termClubs, variantExactClubs, variantTermClubs] = await Promise.all([
-      this.runSearch(query, options),
-      /\s/.test(query.trim()) ? this.runTermSearch(query, options) : Promise.resolve([]),
-      hasVariant ? this.runSearch(variantQuery, options) : Promise.resolve([]),
-      hasVariant && /\s/.test(variantQuery.trim())
-        ? this.runTermSearch(variantQuery, options)
-        : Promise.resolve([]),
-    ])
+    const hakgwaQuery = replaceHakgwaSuffix(query)
+    const queries = [
+      ...new Set([
+        query,
+        hakgwaQuery,
+        replaceGeneralSearchAliases(query),
+        replaceGeneralSearchAliases(hakgwaQuery),
+      ]),
+    ]
+    const matches = await Promise.all(
+      queries.map(async (searchQuery) => {
+        const [phrase, terms] = await Promise.all([
+          this.runSearch(searchQuery, options),
+          /\s/.test(searchQuery.trim())
+            ? this.runTermSearch(searchQuery, options)
+            : Promise.resolve([]),
+        ])
+        return { phrase, terms }
+      }),
+    )
     return {
-      exactClubs,
+      exactClubs: matches[0].phrase,
       clubs: this.mergeClubs(
-        [...exactClubs, ...termClubs],
-        [...variantExactClubs, ...variantTermClubs],
+        matches.flatMap(({ phrase, terms }) => [...phrase, ...terms]),
+        [],
         query,
         options,
       ),
