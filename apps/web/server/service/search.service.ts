@@ -19,7 +19,8 @@ function removeIgnoredSearchTerms(query: string): string {
   if (!terms.some((term) => IGNORED_SEARCH_TERMS.has(term))) {
     return query
   }
-  return terms.filter((term) => !IGNORED_SEARCH_TERMS.has(term)).join(' ')
+  const remainingTerms = terms.filter((term) => !IGNORED_SEARCH_TERMS.has(term))
+  return remainingTerms.length > 0 ? remainingTerms.join(' ') : query
 }
 
 function replaceHakgwaSuffix(query: string): string {
