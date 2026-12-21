@@ -14,6 +14,7 @@ import { SearchTypoCorrectionService } from './search/search-typo-correction.ser
 
 const IGNORED_SEARCH_TERMS = new Set(['서울대', '서울대학교', '동아리'])
 const CENTRAL_AFFILIATION_TYPE = '중앙동아리'
+const AFFILIATION_CLUB_TERMS = new Set([CENTRAL_AFFILIATION_TYPE, '연합동아리'])
 const GENERAL_SEARCH_ALIASES = new Map([
   ['관악사', '기숙사'],
   ['기숙사', '관악사'],
@@ -36,6 +37,18 @@ function replaceHakgwaSuffix(query: string): string {
   return terms
     .map((term) => (term.length > 2 && term.endsWith('학과') ? term.slice(0, -1) : term))
     .join(' ')
+}
+
+function isAttachedClubTerm(term: string): boolean {
+  return term.length > 3 && term.endsWith('동아리') && !AFFILIATION_CLUB_TERMS.has(term)
+}
+
+function removeAttachedClubSuffix(query: string): string {
+  const terms = query.trim().split(/\s+/)
+  if (!terms.some(isAttachedClubTerm)) {
+    return query
+  }
+  return terms.map((term) => (isAttachedClubTerm(term) ? term.slice(0, -3) : term)).join(' ')
 }
 
 function replaceGeneralSearchAliases(query: string): string {
@@ -129,14 +142,17 @@ export class SearchService {
     query: string,
     options: SearchOptions,
   ): Promise<SearchClub[]> {
-    const hakgwaQuery = replaceHakgwaSuffix(query)
+    const baseQueries = [query, replaceHakgwaSuffix(query)].flatMap((searchQuery) => [
+      searchQuery,
+      removeAttachedClubSuffix(searchQuery),
+    ])
     const queries = [
-      ...new Set([
-        query,
-        hakgwaQuery,
-        replaceGeneralSearchAliases(query),
-        replaceGeneralSearchAliases(hakgwaQuery),
-      ]),
+      ...new Set(
+        baseQueries.flatMap((searchQuery) => [
+          searchQuery,
+          replaceGeneralSearchAliases(searchQuery),
+        ]),
+      ),
     ]
     const matches = await Promise.all(
       queries.map(async (searchQuery) => {
