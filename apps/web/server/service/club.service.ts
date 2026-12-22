@@ -680,7 +680,6 @@ export class ClubService {
     if (evidenceImageKeys !== undefined) {
       this.assertEvidenceKeysOwned(evidenceImageKeys, serviceUserId)
       clubPatch.evidence_image_keys = evidenceImageKeys
-      clubPatch.evidence_delete_after = null
     }
     if (Object.keys(clubPatch).length === 0 && !body.manager_data && !body.resubmit) {
       throw new BadRequestError('수정할 필드가 없습니다.')
@@ -752,7 +751,7 @@ export class ClubService {
           }
 
           const statusPatch = body.resubmit
-            ? { status: PENDING_CLUB_STATUS, reject_reason: '', evidence_delete_after: null }
+            ? { status: PENDING_CLUB_STATUS, reject_reason: '' }
             : {}
           const patchWithStatus = {
             ...clubPatch,
@@ -1026,7 +1025,6 @@ export class ClubService {
               phone: request.phone,
               student_id: request.student_id,
               evidence_image_keys: evidenceImageKeys,
-              evidence_delete_after: null,
               created_at: new Date(),
             },
           })
@@ -1184,12 +1182,10 @@ export class ClubService {
               ...(request.student_id !== undefined && { student_id: request.student_id }),
               ...(request.evidence_image_keys !== undefined && {
                 evidence_image_keys: request.evidence_image_keys,
-                evidence_delete_after: null,
               }),
               ...(request.resubmit && {
                 status: PENDING_CLUB_STATUS,
                 reject_reason: '',
-                evidence_delete_after: null,
                 created_at: new Date(),
               }),
             },

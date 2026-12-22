@@ -7,17 +7,7 @@
  */
 
 ALTER TABLE public.club
-  ADD COLUMN IF NOT EXISTS evidence_image_keys jsonb NOT NULL DEFAULT '[]'::jsonb,
-  ADD COLUMN IF NOT EXISTS evidence_delete_after timestamp with time zone;
+  ADD COLUMN IF NOT EXISTS evidence_image_keys jsonb NOT NULL DEFAULT '[]'::jsonb;
 
 ALTER TABLE public.club_manager_request
-  ADD COLUMN IF NOT EXISTS evidence_image_keys jsonb NOT NULL DEFAULT '[]'::jsonb,
-  ADD COLUMN IF NOT EXISTS evidence_delete_after timestamp with time zone;
-
-CREATE INDEX IF NOT EXISTS idx_club_evidence_delete_after
-  ON public.club (evidence_delete_after)
-  WHERE evidence_delete_after IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS idx_club_manager_request_evidence_delete_after
-  ON public.club_manager_request (evidence_delete_after)
-  WHERE evidence_delete_after IS NOT NULL;
+  ADD COLUMN IF NOT EXISTS evidence_image_keys jsonb NOT NULL DEFAULT '[]'::jsonb;

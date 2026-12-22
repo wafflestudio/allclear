@@ -126,7 +126,6 @@ describe('ClubService Prisma manager requests', () => {
       where: { id: BigInt(42) },
       data: {
         ...requestData,
-        evidence_delete_after: null,
         status: 'PENDING',
         reject_reason: '',
         created_at: expect.any(Date),

@@ -26,7 +26,6 @@ export const ENV = {
   APP_VERSION_POLICY: {
     API_KEY: process.env.APP_VERSION_POLICY_API_KEY ?? '',
   },
-  EVIDENCE_CLEANUP_TOKEN: process.env.EVIDENCE_CLEANUP_TOKEN ?? '',
 
   R2: {
     ACCOUNT_ID: process.env.R2_ACCOUNT_ID ?? '',

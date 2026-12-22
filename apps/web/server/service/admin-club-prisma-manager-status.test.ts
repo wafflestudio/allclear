@@ -66,7 +66,7 @@ describe('AdminClubService Prisma manager request status updates', () => {
       data: {
         status: 'APPROVED',
         reject_reason: '',
-        evidence_delete_after: expect.any(Date),
+        evidence_image_keys: [],
       },
     })
     expect(tx.user_notification.create).toHaveBeenCalledWith({
@@ -98,7 +98,6 @@ describe('AdminClubService Prisma manager request status updates', () => {
       data: {
         status: 'REJECTED',
         reject_reason: '사유',
-        evidence_delete_after: expect.any(Date),
       },
     })
     expect(tx.user_notification.create).toHaveBeenCalledWith({
