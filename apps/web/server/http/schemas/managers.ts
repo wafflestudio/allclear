@@ -166,6 +166,7 @@ export const ManagedClubPatchSchema = z
   .refine(
     (data) =>
       (data.club_data !== undefined && Object.keys(data.club_data).length > 0) ||
+      data.evidence_image_keys !== undefined ||
       data.manager_data !== undefined ||
       data.resubmit === true,
     {

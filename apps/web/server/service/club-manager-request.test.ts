@@ -16,7 +16,7 @@ const { prisma, tx } = vi.hoisted(() => {
   return {
     prisma: {
       $transaction: vi.fn(),
-      $queryRaw: vi.fn().mockResolvedValue([{ linked: false }]),
+      $queryRaw: vi.fn().mockResolvedValue([{ linked: true }]),
       club_manager_request: { findFirst: vi.fn(), findMany: vi.fn() },
     },
     tx,
@@ -52,6 +52,7 @@ function createService() {
 beforeEach(() => {
   vi.resetAllMocks()
   prisma.$transaction.mockImplementation(async (callback) => callback(tx))
+  prisma.$queryRaw.mockResolvedValue([{ linked: true }])
   prisma.club_manager_request.findFirst.mockResolvedValue(null)
   prisma.club_manager_request.findMany.mockResolvedValue([])
   tx.club_manager.findFirst.mockResolvedValue(null)

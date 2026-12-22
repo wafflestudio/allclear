@@ -9,7 +9,7 @@ const { prisma, tx } = vi.hoisted(() => {
   return {
     prisma: {
       $transaction: vi.fn(async (callback) => callback(tx)),
-      $queryRaw: vi.fn().mockResolvedValue([{ linked: false }]),
+      $queryRaw: vi.fn().mockResolvedValue([{ linked: true }]),
       college_major: { findFirst: vi.fn() },
     },
     tx,

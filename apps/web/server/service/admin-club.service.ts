@@ -323,7 +323,7 @@ export class AdminClubService {
       const isApproved = decision.status === PUBLIC_CLUB_STATUS
       const isRejected = decision.status === REJECTED_CLUB_STATUS
       const isPending = decision.status === PENDING_CLUB_STATUS
-      if (isApproved) approvedEvidenceKeys.push(...toStringArray(club.evidence_image_keys))
+      if (isApproved) approvedEvidenceKeys.push(...toStringArray(club.evidence_image_keys ?? []))
       const notificationType = this.getClubRegistrationNotificationType(decision.status)
       const shouldCreateNotification = club.status !== decision.status && notificationType !== null
 
@@ -640,7 +640,9 @@ export class AdminClubService {
       const isApproved = decision.status === PUBLIC_CLUB_STATUS
       const isRejected = decision.status === REJECTED_CLUB_STATUS
       const isPending = decision.status === PENDING_CLUB_STATUS
-      if (isApproved) approvedEvidenceKeys.push(...toStringArray(request.evidence_image_keys))
+      if (isApproved) {
+        approvedEvidenceKeys.push(...toStringArray(request.evidence_image_keys ?? []))
+      }
       const notificationType = this.getManagerRequestNotificationType(decision.status)
       const shouldCreateNotification =
         request.status !== decision.status && notificationType !== null
