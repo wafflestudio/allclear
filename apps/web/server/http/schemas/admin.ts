@@ -82,6 +82,7 @@ const AdminClubDetailClubSchema = z
     sns_urls: z.array(z.string().url()).max(3),
     introduction: z.string().nullable(),
     activity_image_urls: z.array(z.string().url()).max(5),
+    evidence_image_count: z.number().int().min(0).max(5),
     created_at: z.string(),
     reject_reason: z.string().nullable(),
   })
@@ -196,6 +197,7 @@ const AdminClubManagerRequestSchema = z
     club_uuid: z.string().uuid(),
     club_name: z.string(),
     has_manager: z.boolean(),
+    evidence_image_count: z.number().int().min(0).max(5),
     applicant: z.object({
       service_user_id: z.string().uuid(),
       name: z.string(),

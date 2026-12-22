@@ -73,6 +73,7 @@ describe('manager club information schemas', () => {
   it('does not collect founded date or active member count during registration', () => {
     const parsed = ClubRegisterRequestSchema.parse({
       club_data: validClubData,
+      evidence_image_keys: ['club-evidence/user-id/123e4567-e89b-12d3-a456-426614174000.jpg'],
       manager_data: {
         name: '관리자',
         phone: '01012345678',
@@ -85,6 +86,20 @@ describe('manager club information schemas', () => {
     expect(parsed.club_data).not.toHaveProperty('sns')
     expect(parsed.club_data.sns_urls).toEqual(validClubData.sns_urls)
     expect(parsed.club_data.activity_image_urls).toEqual(validClubData.activity_image_urls)
+  })
+
+  it('accepts legacy registration and manager request payloads without evidence keys', () => {
+    const managerData = {
+      name: '관리자',
+      phone: '01012345678',
+      student_id: '2020-12345',
+    }
+    expect(
+      ClubRegisterRequestSchema.parse({ club_data: validClubData, manager_data: managerData }),
+    ).not.toHaveProperty('evidence_image_keys')
+    expect(ClubManagerRequestPatchSchema.parse({ phone: '01012345678' })).toEqual({
+      phone: '01012345678',
+    })
   })
 
   it('accepts partial club and manager data in a managed club patch', () => {
@@ -116,6 +131,13 @@ describe('manager club information schemas', () => {
       manager_data: {
         phone: '010-9876-5432',
       },
+    })
+  })
+
+  it('accepts evidence replacement on a managed club patch', () => {
+    const evidenceImageKeys = ['club-evidence/user-id/123e4567-e89b-12d3-a456-426614174000.jpg']
+    expect(ManagedClubPatchSchema.parse({ evidence_image_keys: evidenceImageKeys })).toEqual({
+      evidence_image_keys: evidenceImageKeys,
     })
   })
 

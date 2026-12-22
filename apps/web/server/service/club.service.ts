@@ -28,6 +28,7 @@ import type {
 } from 'server/http/schemas/managers'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../domain/error'
 import type { ClubCategory } from '../domain/model/ClubCategory'
+import { deleteAdminEvidenceImage } from '../infra/client/s3'
 import type { Prisma, club as PrismaClub } from '../infra/database/generated/prisma/client'
 import { getPrismaClient } from '../infra/database/prisma'
 import { toClubDomainSource } from '../infra/database/prisma-club-mapping'
@@ -54,6 +55,44 @@ type ManagedClubListEntityItem = {
 export class ClubService {
   @Inject(ClubAccessService)
   private readonly clubAccessService: ClubAccessService
+
+  private assertEvidenceKeysOwned(keys: string[], serviceUserId: string): void {
+    const pattern = new RegExp(
+      `^club-evidence/${serviceUserId}/[0-9a-f-]{36}\\.(jpg|png|webp|heic|heif)$`,
+      'i',
+    )
+    if (
+      keys.length < 1 ||
+      keys.length > 5 ||
+      new Set(keys).size !== keys.length ||
+      keys.some((key) => !pattern.test(key))
+    ) {
+      throw new BadRequestError('유효한 증빙자료 1~5장을 첨부해주세요.')
+    }
+  }
+
+  private async deleteUnlinkedEvidenceImages(keys: string[]): Promise<void> {
+    const prisma = getPrismaClient()
+    const results = await Promise.allSettled(
+      Array.from(new Set(keys)).map(async (key) => {
+        const rows = await prisma.$queryRaw<Array<{ linked: boolean }>>`
+          SELECT EXISTS (
+            SELECT 1 FROM club
+            WHERE evidence_image_keys @> jsonb_build_array(${key}::text)
+            UNION ALL
+            SELECT 1 FROM club_manager_request
+            WHERE evidence_image_keys @> jsonb_build_array(${key}::text)
+          ) AS linked
+        `
+        if (!rows[0]?.linked) await deleteAdminEvidenceImage(key)
+      }),
+    )
+    results.forEach((result) => {
+      if (result.status === 'rejected') {
+        console.error('unlinked evidence cleanup failed', result.reason)
+      }
+    })
+  }
 
   async findByUuid(uuid: string): Promise<Club> {
     this.logActivity('CALL_GET_CLUB_API', JSON.stringify({ uuid }))
@@ -416,53 +455,63 @@ export class ClubService {
 
   async registerClub(serviceUserId: string, body: ClubRegisterRequest): Promise<Club> {
     const { club_data: club, manager_data: managerData } = body
-    if (club.type === '교외') {
-      throw new BadRequestError('현재 교외 동아리는 등록 신청이 불가능합니다.')
+    const evidenceImageKeys = body.evidence_image_keys ?? []
+    if (body.evidence_image_keys !== undefined) {
+      this.assertEvidenceKeysOwned(evidenceImageKeys, serviceUserId)
     }
-    const affiliation = await this.resolveClubAffiliation(club.affiliation)
 
-    return getPrismaClient().$transaction(async (tx) => {
-      const created = await tx.club.create({
-        data: {
-          name: club.name,
-          type: club.type,
-          image_uri: club.image_uri ?? '',
-          category: club.category,
-          affiliation_type: affiliation.affiliationType,
-          college_major_id: affiliation.collegeMajorId,
-          short_description: club.short_description,
-          recruit_type: normalizeClubRecruitType(club.recruit_type),
-          min_activity_period: club.min_activity_period,
-          has_dongbang: club.has_dongbang,
-          dongbang_location: club.dongbang_location ?? '',
-          sns_urls: club.sns_urls,
-          introduction: club.introduction,
-          activity_image_urls: club.activity_image_urls,
-          status: PENDING_CLUB_STATUS,
-          approved_at: null,
-          reject_reason: '',
-        },
+    try {
+      if (club.type === '교외') {
+        throw new BadRequestError('현재 교외 동아리는 등록 신청이 불가능합니다.')
+      }
+      const affiliation = await this.resolveClubAffiliation(club.affiliation)
+      return await getPrismaClient().$transaction(async (tx) => {
+        const created = await tx.club.create({
+          data: {
+            name: club.name,
+            type: club.type,
+            image_uri: club.image_uri ?? '',
+            category: club.category,
+            affiliation_type: affiliation.affiliationType,
+            college_major_id: affiliation.collegeMajorId,
+            short_description: club.short_description,
+            recruit_type: normalizeClubRecruitType(club.recruit_type),
+            min_activity_period: club.min_activity_period,
+            has_dongbang: club.has_dongbang,
+            dongbang_location: club.dongbang_location ?? '',
+            sns_urls: club.sns_urls,
+            introduction: club.introduction,
+            activity_image_urls: club.activity_image_urls,
+            evidence_image_keys: evidenceImageKeys,
+            status: PENDING_CLUB_STATUS,
+            approved_at: null,
+            reject_reason: '',
+          },
+        })
+        await tx.club_manager.create({
+          data: {
+            club_id: created.uuid,
+            service_user_id: serviceUserId,
+            name: managerData.name,
+            phone: managerData.phone,
+            student_id: managerData.student_id,
+          },
+        })
+
+        const collegeMajor =
+          created.college_major_id === null
+            ? null
+            : await tx.college_major.findFirst({
+                where: { id: created.college_major_id, deleted_at: null },
+                select: { id: true, college: true, major: true },
+              })
+
+        return toClubDomain(toClubDomainSource(created, collegeMajor))
       })
-      await tx.club_manager.create({
-        data: {
-          club_id: created.uuid,
-          service_user_id: serviceUserId,
-          name: managerData.name,
-          phone: managerData.phone,
-          student_id: managerData.student_id,
-        },
-      })
-
-      const collegeMajor =
-        created.college_major_id === null
-          ? null
-          : await tx.college_major.findFirst({
-              where: { id: created.college_major_id, deleted_at: null },
-              select: { id: true, college: true, major: true },
-            })
-
-      return toClubDomain(toClubDomainSource(created, collegeMajor))
-    })
+    } catch (error) {
+      await this.deleteUnlinkedEvidenceImages(evidenceImageKeys)
+      throw error
+    }
   }
 
   async getClubRegistrationManager(
@@ -627,125 +676,160 @@ export class ClubService {
     body: ManagedClubPatch,
   ): Promise<{ clubUuid: string; updatedAt: string }> {
     const clubPatch = body.club_data ? await this.buildClubPatchFromClubData(body.club_data) : {}
+    const evidenceImageKeys = body.evidence_image_keys
+    if (evidenceImageKeys !== undefined) {
+      this.assertEvidenceKeysOwned(evidenceImageKeys, serviceUserId)
+      clubPatch.evidence_image_keys = evidenceImageKeys
+    }
     if (Object.keys(clubPatch).length === 0 && !body.manager_data && !body.resubmit) {
       throw new BadRequestError('수정할 필드가 없습니다.')
     }
 
-    return getPrismaClient().$transaction(
-      async (tx) => {
-        const lockedClubs = await tx.$queryRaw<Array<{ uuid: string }>>`
+    let replacedEvidenceKeys: string[] = []
+    try {
+      const result = await getPrismaClient().$transaction(
+        async (tx) => {
+          const lockedClubs = await tx.$queryRaw<Array<{ uuid: string }>>`
         SELECT uuid FROM club
         WHERE uuid = ${clubUuid}::uuid AND deleted_at IS NULL
         FOR UPDATE
       `
-        if (lockedClubs.length === 0) {
-          throw new NotFoundError('club not found')
-        }
-        const club = await tx.club.findFirst({
-          where: { uuid: clubUuid, deleted_at: null },
-        })
-        if (!club) {
-          throw new NotFoundError('club not found')
-        }
+          if (lockedClubs.length === 0) {
+            throw new NotFoundError('club not found')
+          }
+          const club = await tx.club.findFirst({
+            where: { uuid: clubUuid, deleted_at: null },
+          })
+          if (!club) {
+            throw new NotFoundError('club not found')
+          }
 
-        const clubManager = await tx.club_manager.findFirst({
-          where: { club_id: clubUuid, service_user_id: serviceUserId, deleted_at: null },
-          select: { id: true },
-        })
-        if (!clubManager) {
-          throw new ForbiddenError('club manager permission required')
-        }
-
-        if (body.manager_data || body.resubmit) {
-          const managerRequest = await tx.club_manager_request.findFirst({
-            where: { club_id: clubUuid, service_user_id: serviceUserId },
+          const clubManager = await tx.club_manager.findFirst({
+            where: { club_id: clubUuid, service_user_id: serviceUserId, deleted_at: null },
             select: { id: true },
           })
-          if (managerRequest) {
-            throw new ForbiddenError('manager request is not a club registration')
+          if (!clubManager) {
+            throw new ForbiddenError('club manager permission required')
           }
-        }
 
-        if (body.resubmit && club.status !== REJECTED_CLUB_STATUS) {
-          throw new ConflictError('only rejected club registrations can be resubmitted')
-        }
-        if (club.status === REJECTED_CLUB_STATUS && !body.resubmit) {
-          throw new ConflictError('rejected club registration requires resubmit')
-        }
+          if (body.manager_data || body.resubmit) {
+            const managerRequest = await tx.club_manager_request.findFirst({
+              where: { club_id: clubUuid, service_user_id: serviceUserId },
+              select: { id: true },
+            })
+            if (managerRequest) {
+              throw new ForbiddenError('manager request is not a club registration')
+            }
+          }
 
-        if (body.manager_data) {
-          this.assertEditableClubRegistrationStatus(club.status)
+          if (body.resubmit && club.status !== REJECTED_CLUB_STATUS) {
+            throw new ConflictError('only rejected club registrations can be resubmitted')
+          }
+          if (evidenceImageKeys !== undefined) {
+            replacedEvidenceKeys = toStringArray(club.evidence_image_keys).filter(
+              (key) => !evidenceImageKeys.includes(key),
+            )
+          }
+          if (club.status === REJECTED_CLUB_STATUS && !body.resubmit) {
+            throw new ConflictError('rejected club registration requires resubmit')
+          }
 
-          await tx.club_manager.update({
-            where: { id: clubManager.id },
-            data: {
-              ...(body.manager_data.name !== undefined && { name: body.manager_data.name }),
-              ...(body.manager_data.phone !== undefined && { phone: body.manager_data.phone }),
-              ...(body.manager_data.student_id !== undefined && {
-                student_id: body.manager_data.student_id,
-              }),
-              updated_at: new Date(),
-            },
+          if (body.manager_data) {
+            this.assertEditableClubRegistrationStatus(club.status)
+
+            await tx.club_manager.update({
+              where: { id: clubManager.id },
+              data: {
+                ...(body.manager_data.name !== undefined && { name: body.manager_data.name }),
+                ...(body.manager_data.phone !== undefined && { phone: body.manager_data.phone }),
+                ...(body.manager_data.student_id !== undefined && {
+                  student_id: body.manager_data.student_id,
+                }),
+                updated_at: new Date(),
+              },
+            })
+          }
+
+          const statusPatch = body.resubmit
+            ? { status: PENDING_CLUB_STATUS, reject_reason: '' }
+            : {}
+          const patchWithStatus = {
+            ...clubPatch,
+            ...statusPatch,
+          }
+          const shouldRecordHistory = club.status === PUBLIC_CLUB_STATUS
+          const beforeData = shouldRecordHistory ? this.toClubHistoryData(club) : null
+          if (Object.keys(patchWithStatus).length > 0) {
+            await tx.club.update({
+              where: { uuid: clubUuid },
+              data: { ...patchWithStatus, updated_at: new Date() },
+            })
+          }
+
+          if (body.resubmit && club.status === REJECTED_CLUB_STATUS) {
+            await tx.user_notification.deleteMany({
+              where: {
+                source_type: 'CLUB',
+                source_id: clubUuid,
+                type: 'CLUB_REGISTRATION_REJECTED',
+              },
+            })
+          }
+
+          const updatedClub = await tx.club.findFirst({
+            where: { uuid: clubUuid, deleted_at: null },
           })
-        }
+          if (!updatedClub) {
+            throw new NotFoundError('club not found')
+          }
+          if (shouldRecordHistory && beforeData) {
+            const afterData = this.toClubHistoryData(updatedClub)
+            const changedFields = Object.keys(patchWithStatus).filter(
+              (key) => beforeData[key] !== afterData[key],
+            )
 
-        const statusPatch = body.resubmit ? { status: PENDING_CLUB_STATUS, reject_reason: '' } : {}
-        const patchWithStatus = {
-          ...clubPatch,
-          ...statusPatch,
-        }
-        const shouldRecordHistory = club.status === PUBLIC_CLUB_STATUS
-        const beforeData = shouldRecordHistory ? this.toClubHistoryData(club) : null
-        if (Object.keys(patchWithStatus).length > 0) {
-          await tx.club.update({
-            where: { uuid: clubUuid },
-            data: { ...patchWithStatus, updated_at: new Date() },
-          })
-        }
+            await tx.club_history.create({
+              data: {
+                club_id: clubUuid,
+                service_user_id: serviceUserId,
+                before_data: beforeData,
+                after_data: afterData,
+                changed_fields: changedFields,
+              },
+            })
+          }
 
-        if (body.resubmit && club.status === REJECTED_CLUB_STATUS) {
-          await tx.user_notification.deleteMany({
-            where: {
-              source_type: 'CLUB',
-              source_id: clubUuid,
-              type: 'CLUB_REGISTRATION_REJECTED',
-            },
-          })
-        }
-
-        const updatedClub = await tx.club.findFirst({
-          where: { uuid: clubUuid, deleted_at: null },
-        })
-        if (!updatedClub) {
-          throw new NotFoundError('club not found')
-        }
-        if (shouldRecordHistory && beforeData) {
-          const afterData = this.toClubHistoryData(updatedClub)
-          const changedFields = Object.keys(patchWithStatus).filter(
-            (key) => beforeData[key] !== afterData[key],
-          )
-
-          await tx.club_history.create({
-            data: {
-              club_id: clubUuid,
-              service_user_id: serviceUserId,
-              before_data: beforeData,
-              after_data: afterData,
-              changed_fields: changedFields,
-            },
-          })
-        }
-
-        return {
-          clubUuid,
-          updatedAt: toTimestampString(updatedClub.updated_at),
-        }
-      },
-      { timeout: 30_000 },
-    )
+          return {
+            clubUuid,
+            updatedAt: toTimestampString(updatedClub.updated_at),
+          }
+        },
+        { timeout: 30_000 },
+      )
+      await this.deleteUnlinkedEvidenceImages(replacedEvidenceKeys)
+      return result
+    } catch (error) {
+      if (evidenceImageKeys) await this.deleteUnlinkedEvidenceImages(evidenceImageKeys)
+      throw error
+    }
   }
 
   async deleteManagedClub(clubUuid: string, serviceUserId: string): Promise<void> {
+    const prisma = getPrismaClient()
+    const currentClub = await prisma.club.findFirst({
+      where: { uuid: clubUuid, deleted_at: null },
+      select: { status: true, evidence_image_keys: true },
+    })
+    if (!currentClub) throw new NotFoundError('club not found')
+    const manager = await prisma.club_manager.findFirst({
+      where: { club_id: clubUuid, service_user_id: serviceUserId, deleted_at: null },
+      select: { id: true },
+    })
+    if (!manager) throw new ForbiddenError('club manager permission required')
+    if (currentClub.status !== PENDING_CLUB_STATUS && currentClub.status !== REJECTED_CLUB_STATUS) {
+      throw new ConflictError('only pending or rejected clubs can be deleted')
+    }
+    const evidenceKeys = toStringArray(currentClub.evidence_image_keys)
     await getPrismaClient().$transaction(async (tx) => {
       const club = await tx.club.findFirst({
         where: { uuid: clubUuid, deleted_at: null },
@@ -774,16 +858,31 @@ export class ClubService {
           type: { in: ['CLUB_REGISTRATION_APPROVED', 'CLUB_REGISTRATION_REJECTED'] },
         },
       })
-      const deletedAt = new Date()
-      await tx.club_manager.updateMany({
-        where: { club_id: clubUuid, deleted_at: null },
-        data: { deleted_at: deletedAt, updated_at: deletedAt },
+      const managerRequests = await tx.club_manager_request.findMany({
+        where: { club_id: clubUuid },
+        select: { id: true, evidence_image_keys: true },
       })
-      await tx.club.updateMany({
-        where: { uuid: clubUuid, deleted_at: null },
-        data: { deleted_at: deletedAt, updated_at: deletedAt },
+      const managerRequestIds = managerRequests.map((request) => request.id)
+      if (managerRequestIds.length > 0) {
+        evidenceKeys.push(
+          ...managerRequests.flatMap((request) => toStringArray(request.evidence_image_keys)),
+        )
+        await tx.user_notification.deleteMany({
+          where: {
+            source_type: 'CLUB_MANAGER_REQUEST',
+            source_id: { in: managerRequestIds.map(toDatabaseIdString) },
+          },
+        })
+        await tx.club_manager_request.deleteMany({ where: { id: { in: managerRequestIds } } })
+      }
+      await tx.club_manager.deleteMany({
+        where: { club_id: clubUuid },
+      })
+      await tx.club.delete({
+        where: { uuid: clubUuid },
       })
     })
+    await this.deleteUnlinkedEvidenceImages(evidenceKeys)
   }
 
   private async buildClubPatchFromClubData(
@@ -877,71 +976,84 @@ export class ClubService {
     serviceUserId: string,
     request: ClubManagerRequest,
   ): Promise<void> {
-    await this.clubAccessService.getExistingClub(clubUuid)
+    const evidenceImageKeys = request.evidence_image_keys ?? []
+    if (request.evidence_image_keys !== undefined) {
+      this.assertEvidenceKeysOwned(evidenceImageKeys, serviceUserId)
+    }
+    let replacedEvidenceKeys: string[] = []
+    try {
+      await this.clubAccessService.getExistingClub(clubUuid)
+      await getPrismaClient().$transaction(async (tx) => {
+        const existingManager = await tx.club_manager.findFirst({
+          where: { club_id: clubUuid, deleted_at: null },
+          select: { id: true },
+        })
+        if (existingManager) {
+          throw new ConflictError('club already has a manager')
+        }
 
-    await getPrismaClient().$transaction(async (tx) => {
-      const existingManager = await tx.club_manager.findFirst({
-        where: { club_id: clubUuid, deleted_at: null },
-        select: { id: true },
-      })
-      if (existingManager) {
-        throw new ConflictError('club already has a manager')
-      }
-
-      const pendingRequest = await tx.club_manager_request.findFirst({
-        where: {
-          club_id: clubUuid,
-          service_user_id: serviceUserId,
-          status: PENDING_CLUB_STATUS,
-        },
-        select: { id: true },
-      })
-      if (pendingRequest) {
-        throw new ConflictError('pending manager request already exists')
-      }
-
-      const rejectedRequest = await tx.club_manager_request.findFirst({
-        where: {
-          club_id: clubUuid,
-          service_user_id: serviceUserId,
-          status: REJECTED_CLUB_STATUS,
-        },
-        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
-        select: { id: true },
-      })
-
-      if (rejectedRequest) {
-        await tx.club_manager_request.update({
-          where: { id: rejectedRequest.id },
-          data: {
+        const pendingRequest = await tx.club_manager_request.findFirst({
+          where: {
+            club_id: clubUuid,
+            service_user_id: serviceUserId,
             status: PENDING_CLUB_STATUS,
-            reject_reason: '',
+          },
+          select: { id: true },
+        })
+        if (pendingRequest) {
+          throw new ConflictError('pending manager request already exists')
+        }
+
+        const rejectedRequest = await tx.club_manager_request.findFirst({
+          where: {
+            club_id: clubUuid,
+            service_user_id: serviceUserId,
+            status: REJECTED_CLUB_STATUS,
+          },
+          orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+          select: { id: true, evidence_image_keys: true },
+        })
+
+        if (rejectedRequest) {
+          replacedEvidenceKeys = toStringArray(rejectedRequest.evidence_image_keys)
+          await tx.club_manager_request.update({
+            where: { id: rejectedRequest.id },
+            data: {
+              status: PENDING_CLUB_STATUS,
+              reject_reason: '',
+              name: request.name,
+              phone: request.phone,
+              student_id: request.student_id,
+              evidence_image_keys: evidenceImageKeys,
+              created_at: new Date(),
+            },
+          })
+          await tx.user_notification.deleteMany({
+            where: {
+              source_type: 'CLUB_MANAGER_REQUEST',
+              source_id: toDatabaseIdString(rejectedRequest.id),
+              type: 'MANAGER_REQUEST_REJECTED',
+            },
+          })
+          return
+        }
+
+        await tx.club_manager_request.create({
+          data: {
+            service_user_id: serviceUserId,
+            club_id: clubUuid,
             name: request.name,
             phone: request.phone,
             student_id: request.student_id,
-            created_at: new Date(),
+            evidence_image_keys: evidenceImageKeys,
           },
         })
-        await tx.user_notification.deleteMany({
-          where: {
-            source_type: 'CLUB_MANAGER_REQUEST',
-            source_id: toDatabaseIdString(rejectedRequest.id),
-            type: 'MANAGER_REQUEST_REJECTED',
-          },
-        })
-        return
-      }
-
-      await tx.club_manager_request.create({
-        data: {
-          service_user_id: serviceUserId,
-          club_id: clubUuid,
-          name: request.name,
-          phone: request.phone,
-          student_id: request.student_id,
-        },
       })
-    })
+    } catch (error) {
+      await this.deleteUnlinkedEvidenceImages(evidenceImageKeys)
+      throw error
+    }
+    await this.deleteUnlinkedEvidenceImages(replacedEvidenceKeys)
   }
 
   async getClubManagerRequest(
@@ -983,6 +1095,17 @@ export class ClubService {
   }
 
   async deleteClubManagerRequest(clubUuid: string, serviceUserId: string): Promise<void> {
+    const candidates = await getPrismaClient().club_manager_request.findMany({
+      where: {
+        club_id: clubUuid,
+        service_user_id: serviceUserId,
+        status: { in: [PENDING_CLUB_STATUS, REJECTED_CLUB_STATUS] },
+      },
+      select: { evidence_image_keys: true },
+    })
+    if (candidates.length === 0) throw new NotFoundError('cancellable manager request not found')
+    const evidenceKeys = candidates.flatMap((row) => toStringArray(row.evidence_image_keys))
+
     await getPrismaClient().$transaction(async (tx) => {
       const requests = await tx.club_manager_request.findMany({
         where: {
@@ -1008,6 +1131,7 @@ export class ClubService {
         where: { id: { in: requestIds } },
       })
     })
+    await this.deleteUnlinkedEvidenceImages(evidenceKeys)
   }
 
   async updateClubManagerRequest(
@@ -1015,10 +1139,15 @@ export class ClubService {
     serviceUserId: string,
     request: ClubManagerRequestPatch,
   ): Promise<void> {
-    await getPrismaClient().$transaction(
-      async (tx) => {
-        const targetStatus = request.resubmit ? REJECTED_CLUB_STATUS : PENDING_CLUB_STATUS
-        const managerRequests = await tx.$queryRaw<Array<{ id: bigint }>>`
+    let replacedEvidenceKeys: string[] = []
+    if (request.evidence_image_keys !== undefined) {
+      this.assertEvidenceKeysOwned(request.evidence_image_keys, serviceUserId)
+    }
+    try {
+      await getPrismaClient().$transaction(
+        async (tx) => {
+          const targetStatus = request.resubmit ? REJECTED_CLUB_STATUS : PENDING_CLUB_STATUS
+          const managerRequests = await tx.$queryRaw<Array<{ id: bigint }>>`
         SELECT id FROM club_manager_request
         WHERE club_id = ${clubUuid}::uuid
           AND service_user_id = ${serviceUserId}::uuid
@@ -1026,41 +1155,61 @@ export class ClubService {
         ORDER BY created_at DESC, id DESC
         LIMIT 1 FOR UPDATE
       `
-        const managerRequest = managerRequests[0]
-        if (!managerRequest) {
-          throw new NotFoundError(
-            request.resubmit
-              ? 'rejected manager request not found'
-              : 'pending manager request not found',
-          )
-        }
+          const managerRequest = managerRequests[0]
+          if (!managerRequest) {
+            throw new NotFoundError(
+              request.resubmit
+                ? 'rejected manager request not found'
+                : 'pending manager request not found',
+            )
+          }
 
-        await tx.club_manager_request.update({
-          where: { id: managerRequest.id },
-          data: {
-            ...(request.name !== undefined && { name: request.name }),
-            ...(request.phone !== undefined && { phone: request.phone }),
-            ...(request.student_id !== undefined && { student_id: request.student_id }),
-            ...(request.resubmit && {
-              status: PENDING_CLUB_STATUS,
-              reject_reason: '',
-              created_at: new Date(),
-            }),
-          },
-        })
+          if (request.evidence_image_keys !== undefined) {
+            const existingRequest = await tx.club_manager_request.findUnique({
+              where: { id: managerRequest.id },
+              select: { evidence_image_keys: true },
+            })
+            replacedEvidenceKeys = toStringArray(existingRequest?.evidence_image_keys).filter(
+              (key) => !request.evidence_image_keys?.includes(key),
+            )
+          }
 
-        if (request.resubmit) {
-          await tx.user_notification.deleteMany({
-            where: {
-              source_type: 'CLUB_MANAGER_REQUEST',
-              source_id: toDatabaseIdString(managerRequest.id),
-              type: 'MANAGER_REQUEST_REJECTED',
+          await tx.club_manager_request.update({
+            where: { id: managerRequest.id },
+            data: {
+              ...(request.name !== undefined && { name: request.name }),
+              ...(request.phone !== undefined && { phone: request.phone }),
+              ...(request.student_id !== undefined && { student_id: request.student_id }),
+              ...(request.evidence_image_keys !== undefined && {
+                evidence_image_keys: request.evidence_image_keys,
+              }),
+              ...(request.resubmit && {
+                status: PENDING_CLUB_STATUS,
+                reject_reason: '',
+                created_at: new Date(),
+              }),
             },
           })
-        }
-      },
-      { timeout: 30_000 },
-    )
+
+          if (request.resubmit) {
+            await tx.user_notification.deleteMany({
+              where: {
+                source_type: 'CLUB_MANAGER_REQUEST',
+                source_id: toDatabaseIdString(managerRequest.id),
+                type: 'MANAGER_REQUEST_REJECTED',
+              },
+            })
+          }
+        },
+        { timeout: 30_000 },
+      )
+      await this.deleteUnlinkedEvidenceImages(replacedEvidenceKeys)
+    } catch (error) {
+      if (request.evidence_image_keys) {
+        await this.deleteUnlinkedEvidenceImages(request.evidence_image_keys)
+      }
+      throw error
+    }
   }
 
   async registerClubManager(serviceUserId: string, clubUuid: string) {

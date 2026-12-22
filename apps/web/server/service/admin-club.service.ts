@@ -18,6 +18,7 @@ import type {
   UserNotificationMetadata,
   UserNotificationType,
 } from '../domain/model/UserNotification'
+import { deleteAdminEvidenceImage, getAdminEvidenceImage } from '../infra/client/s3'
 import { Prisma } from '../infra/database/generated/prisma/client'
 import { getPrismaClient } from '../infra/database/prisma'
 import { toStringArray, toTimestampString } from '../infra/database/prisma-mapping'
@@ -56,6 +57,7 @@ export type AdminClubDetail = {
     sns_urls: string[]
     introduction: string | null
     activity_image_urls: string[]
+    evidence_image_count: number
     created_at: string
     reject_reason: string | null
   }
@@ -86,6 +88,7 @@ export type AdminClubManagerRequestItem = {
   club_uuid: string
   club_name: string
   has_manager: boolean
+  evidence_image_count: number
   applicant: {
     service_user_id: string
     name: string
@@ -121,6 +124,29 @@ const getClubAffiliation = (
 
 @Service
 export class AdminClubService {
+  private async deleteUnlinkedApplicationEvidence(keys: string[]): Promise<void> {
+    const prisma = getPrismaClient()
+    const results = await Promise.allSettled(
+      Array.from(new Set(keys)).map(async (key) => {
+        const rows = await prisma.$queryRaw<Array<{ linked: boolean }>>`
+          SELECT EXISTS (
+            SELECT 1 FROM club
+            WHERE evidence_image_keys @> jsonb_build_array(${key}::text)
+            UNION ALL
+            SELECT 1 FROM club_manager_request
+            WHERE evidence_image_keys @> jsonb_build_array(${key}::text)
+          ) AS linked
+        `
+        if (!rows[0]?.linked) await deleteAdminEvidenceImage(key)
+      }),
+    )
+    results.forEach((result) => {
+      if (result.status === 'rejected') {
+        console.error('application evidence deletion failed', result.reason)
+      }
+    })
+  }
+
   async getAdminClubs({
     status,
     affiliation_type: affiliationType,
@@ -241,6 +267,7 @@ export class AdminClubService {
         sns_urls: toStringArray(club.sns_urls),
         introduction: club.introduction,
         activity_image_urls: toStringArray(club.activity_image_urls),
+        evidence_image_count: toStringArray(club.evidence_image_keys).length,
         created_at: toTimestampString(club.created_at),
         reject_reason: club.reject_reason,
       },
@@ -253,13 +280,36 @@ export class AdminClubService {
     }
   }
 
+  async getAdminClubEvidenceImage(clubUuid: string, index: number) {
+    const club = await getPrismaClient().club.findFirst({
+      where: { uuid: clubUuid, deleted_at: null },
+      select: { evidence_image_keys: true },
+    })
+    if (!club) throw new NotFoundError('club not found')
+    const key = toStringArray(club.evidence_image_keys)[index]
+    if (!key) throw new NotFoundError('evidence image not found')
+    return getAdminEvidenceImage(key)
+  }
+
+  async getAdminClubManagerRequestEvidenceImage(requestId: number, index: number) {
+    const request = await getPrismaClient().club_manager_request.findUnique({
+      where: { id: BigInt(requestId) },
+      select: { evidence_image_keys: true },
+    })
+    if (!request) throw new NotFoundError('manager request not found')
+    const key = toStringArray(request.evidence_image_keys)[index]
+    if (!key) throw new NotFoundError('evidence image not found')
+    return getAdminEvidenceImage(key)
+  }
+
   async updateAdminClubStatus(
     clubUuid: string,
     decision: AdminClubStatusUpdate,
   ): Promise<{ club_uuid: string; status: AdminClubStatusUpdate['status']; processed_at: string }> {
-    return getPrismaClient().$transaction(async (tx) => {
-      const clubs = await tx.$queryRaw<Array<{ status: string }>>`
-        SELECT status FROM club
+    const approvedEvidenceKeys: string[] = []
+    const result = await getPrismaClient().$transaction(async (tx) => {
+      const clubs = await tx.$queryRaw<Array<{ status: string; evidence_image_keys: unknown }>>`
+        SELECT status, evidence_image_keys FROM club
         WHERE uuid = ${clubUuid}::uuid AND deleted_at IS NULL
         FOR UPDATE
       `
@@ -273,6 +323,7 @@ export class AdminClubService {
       const isApproved = decision.status === PUBLIC_CLUB_STATUS
       const isRejected = decision.status === REJECTED_CLUB_STATUS
       const isPending = decision.status === PENDING_CLUB_STATUS
+      if (isApproved) approvedEvidenceKeys.push(...toStringArray(club.evidence_image_keys ?? []))
       const notificationType = this.getClubRegistrationNotificationType(decision.status)
       const shouldCreateNotification = club.status !== decision.status && notificationType !== null
 
@@ -284,6 +335,7 @@ export class AdminClubService {
           reject_reason: isRejected ? (decision.reject_reason?.trim() ?? '') : '',
           is_official_verified: isApproved ? decision.is_official_verified : false,
           verified_at: isApproved && decision.is_official_verified ? processedAt : null,
+          ...(isApproved && { evidence_image_keys: [] }),
           updated_at: processedAt,
         },
       })
@@ -325,6 +377,8 @@ export class AdminClubService {
         processed_at: processedAt.toISOString(),
       }
     })
+    await this.deleteUnlinkedApplicationEvidence(approvedEvidenceKeys)
+    return result
   }
 
   async getAdminClubHistories({
@@ -439,6 +493,7 @@ export class AdminClubService {
           club_uuid: string
           club_name: string
           has_manager: boolean
+          evidence_image_count: number
           service_user_id: string
           applicant_name: string
           applicant_phone: string
@@ -454,6 +509,7 @@ export class AdminClubService {
             SELECT 1 FROM club_manager WHERE club_manager.club_id = manager_request.club_id
           ) AS has_manager,
           manager_request.service_user_id,
+          jsonb_array_length(manager_request.evidence_image_keys) AS evidence_image_count,
           manager_request.name AS applicant_name,
           manager_request.phone AS applicant_phone,
           manager_request.student_id AS applicant_student_id,
@@ -471,6 +527,7 @@ export class AdminClubService {
         club_uuid: request.club_uuid,
         club_name: request.club_name,
         has_manager: request.has_manager,
+        evidence_image_count: request.evidence_image_count,
         applicant: {
           service_user_id: request.service_user_id,
           name: request.applicant_name,
@@ -554,7 +611,8 @@ export class AdminClubService {
     status: AdminClubManagerRequestStatusUpdate['status']
     processed_at: string
   }> {
-    return getPrismaClient().$transaction(async (tx) => {
+    const approvedEvidenceKeys: string[] = []
+    const result = await getPrismaClient().$transaction(async (tx) => {
       const requests = await tx.$queryRaw<
         Array<{
           id: bigint
@@ -564,9 +622,10 @@ export class AdminClubService {
           phone: string
           student_id: string
           status: string
+          evidence_image_keys: unknown
         }>
       >`
-        SELECT id, club_id, service_user_id, name, phone, student_id, status
+        SELECT id, club_id, service_user_id, name, phone, student_id, status, evidence_image_keys
         FROM club_manager_request
         WHERE id = ${BigInt(requestId)}::bigint
         FOR UPDATE
@@ -576,10 +635,14 @@ export class AdminClubService {
         throw new NotFoundError('manager request not found')
       }
 
-      const processedAt = new Date().toISOString()
+      const processedAtDate = new Date()
+      const processedAt = processedAtDate.toISOString()
       const isApproved = decision.status === PUBLIC_CLUB_STATUS
       const isRejected = decision.status === REJECTED_CLUB_STATUS
       const isPending = decision.status === PENDING_CLUB_STATUS
+      if (isApproved) {
+        approvedEvidenceKeys.push(...toStringArray(request.evidence_image_keys ?? []))
+      }
       const notificationType = this.getManagerRequestNotificationType(decision.status)
       const shouldCreateNotification =
         request.status !== decision.status && notificationType !== null
@@ -621,6 +684,7 @@ export class AdminClubService {
         data: {
           status: decision.status,
           reject_reason: isRejected ? (decision.reject_reason?.trim() ?? '') : '',
+          ...(isApproved && { evidence_image_keys: [] }),
         },
       })
 
@@ -655,6 +719,8 @@ export class AdminClubService {
         processed_at: processedAt,
       }
     })
+    await this.deleteUnlinkedApplicationEvidence(approvedEvidenceKeys)
+    return result
   }
 
   private getClubRegistrationNotificationType(status: ClubStatus): UserNotificationType | null {
