@@ -808,14 +808,11 @@ export class ClubService {
           type: { in: ['CLUB_REGISTRATION_APPROVED', 'CLUB_REGISTRATION_REJECTED'] },
         },
       })
-      const deletedAt = new Date()
-      await tx.club_manager.updateMany({
-        where: { club_id: clubUuid, deleted_at: null },
-        data: { deleted_at: deletedAt, updated_at: deletedAt },
+      await tx.club_manager.deleteMany({
+        where: { club_id: clubUuid },
       })
-      await tx.club.updateMany({
-        where: { uuid: clubUuid, deleted_at: null },
-        data: { deleted_at: deletedAt, updated_at: deletedAt, evidence_image_keys: [] },
+      await tx.club.delete({
+        where: { uuid: clubUuid },
       })
     })
   }

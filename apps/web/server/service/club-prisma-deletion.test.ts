@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { prisma, tx } = vi.hoisted(() => {
   const tx = {
-    club: { findFirst: vi.fn(), updateMany: vi.fn() },
-    club_manager: { findFirst: vi.fn(), updateMany: vi.fn() },
+    club: { findFirst: vi.fn(), delete: vi.fn() },
+    club_manager: { findFirst: vi.fn(), deleteMany: vi.fn() },
     user_notification: { deleteMany: vi.fn() },
   }
   return {
@@ -38,7 +38,7 @@ beforeEach(() => {
 })
 
 describe('ClubService Prisma registration deletion', () => {
-  it('soft deletes the club and manager and removes registration notifications atomically', async () => {
+  it('hard deletes the club and manager and removes registration notifications atomically', async () => {
     await new ClubService().deleteManagedClub(clubUuid, serviceUserId)
 
     expect(prisma.$transaction).toHaveBeenCalledOnce()
@@ -57,13 +57,8 @@ describe('ClubService Prisma registration deletion', () => {
         type: { in: ['CLUB_REGISTRATION_APPROVED', 'CLUB_REGISTRATION_REJECTED'] },
       },
     })
-    const managerUpdate = tx.club_manager.updateMany.mock.calls[0][0]
-    const clubUpdate = tx.club.updateMany.mock.calls[0][0]
-    expect(managerUpdate).toMatchObject({ where: { club_id: clubUuid, deleted_at: null } })
-    expect(clubUpdate).toMatchObject({ where: { uuid: clubUuid, deleted_at: null } })
-    expect(managerUpdate.data.deleted_at).toBeInstanceOf(Date)
-    expect(managerUpdate.data.updated_at).toBe(managerUpdate.data.deleted_at)
-    expect(clubUpdate.data.deleted_at).toBe(managerUpdate.data.deleted_at)
+    expect(tx.club_manager.deleteMany).toHaveBeenCalledWith({ where: { club_id: clubUuid } })
+    expect(tx.club.delete).toHaveBeenCalledWith({ where: { uuid: clubUuid } })
   })
 
   it('does not write when the club is missing', async () => {
@@ -89,6 +84,6 @@ describe('ClubService Prisma registration deletion', () => {
       new ClubService().deleteManagedClub(clubUuid, serviceUserId),
     ).rejects.toBeInstanceOf(ConflictError)
     expect(tx.user_notification.deleteMany).not.toHaveBeenCalled()
-    expect(tx.club.updateMany).not.toHaveBeenCalled()
+    expect(tx.club.delete).not.toHaveBeenCalled()
   })
 })
