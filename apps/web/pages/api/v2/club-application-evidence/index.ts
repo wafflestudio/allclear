@@ -1,7 +1,7 @@
 import Busboy from 'busboy'
 import type { NextApiRequest, NextApiResponse, PageConfig } from 'next'
 import { BadRequestError, UserNotFoundError } from 'server/domain/error'
-import { uploadAdminEvidenceImageStream, deleteAdminEvidenceImage } from 'server/infra/client/s3'
+import { deleteAdminEvidenceImage, uploadAdminEvidenceImageStream } from 'server/infra/client/s3'
 import { Provider } from 'server/provider'
 import { UserService } from 'server/service/user.service'
 import { v4 as uuidv4 } from 'uuid'

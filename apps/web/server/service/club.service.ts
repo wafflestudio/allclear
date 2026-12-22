@@ -28,10 +28,10 @@ import type {
 } from 'server/http/schemas/managers'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../domain/error'
 import type { ClubCategory } from '../domain/model/ClubCategory'
+import { deleteAdminEvidenceImage } from '../infra/client/s3'
 import type { Prisma, club as PrismaClub } from '../infra/database/generated/prisma/client'
 import { getPrismaClient } from '../infra/database/prisma'
 import { toClubDomainSource } from '../infra/database/prisma-club-mapping'
-import { deleteAdminEvidenceImage } from '../infra/client/s3'
 import {
   toDatabaseIdString,
   toNullableDateString,

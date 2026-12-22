@@ -18,8 +18,8 @@ import type {
   UserNotificationMetadata,
   UserNotificationType,
 } from '../domain/model/UserNotification'
-import { Prisma } from '../infra/database/generated/prisma/client'
 import { deleteAdminEvidenceImage, getAdminEvidenceImage } from '../infra/client/s3'
+import { Prisma } from '../infra/database/generated/prisma/client'
 import { getPrismaClient } from '../infra/database/prisma'
 import { toStringArray, toTimestampString } from '../infra/database/prisma-mapping'
 import { Service } from '../provider'
