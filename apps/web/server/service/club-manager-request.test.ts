@@ -16,6 +16,7 @@ const { prisma, tx } = vi.hoisted(() => {
   return {
     prisma: {
       $transaction: vi.fn(),
+      $queryRaw: vi.fn().mockResolvedValue([{ linked: false }]),
       club_manager_request: { findFirst: vi.fn(), findMany: vi.fn() },
     },
     tx,
