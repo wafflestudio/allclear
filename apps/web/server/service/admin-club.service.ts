@@ -19,7 +19,7 @@ import type {
   UserNotificationType,
 } from '../domain/model/UserNotification'
 import { Prisma } from '../infra/database/generated/prisma/client'
-import { getAdminEvidenceImage } from '../infra/client/s3'
+import { deleteAdminEvidenceImage, getAdminEvidenceImage } from '../infra/client/s3'
 import { getPrismaClient } from '../infra/database/prisma'
 import { toStringArray, toTimestampString } from '../infra/database/prisma-mapping'
 import { Service } from '../provider'
@@ -122,8 +122,130 @@ const getClubAffiliation = (
     ? (collegeMajor?.major ?? collegeMajor?.college ?? '')
     : affiliationType
 
+const EVIDENCE_RETENTION_DAYS = 30
+type ExpiredEvidenceOwner = { kind: 'club'; id: string } | { kind: 'manager_request'; id: bigint }
+const getEvidenceDeleteAfter = (processedAt: Date): Date =>
+  new Date(processedAt.getTime() + EVIDENCE_RETENTION_DAYS * 24 * 60 * 60 * 1000)
+
 @Service
 export class AdminClubService {
+  async deleteExpiredApplicationEvidence(now = new Date()): Promise<{
+    processed_rows: number
+    deleted_objects: number
+  }> {
+    const prisma = getPrismaClient()
+    const expiredKeys = new Map<string, ExpiredEvidenceOwner>()
+    const processedRows = await prisma.$transaction(async (tx) => {
+      const [clubs, requests] = await Promise.all([
+        tx.club.findMany({
+          where: {
+            status: { in: [PUBLIC_CLUB_STATUS, REJECTED_CLUB_STATUS] },
+            evidence_delete_after: { lte: now },
+          },
+          select: { uuid: true, evidence_image_keys: true },
+        }),
+        tx.club_manager_request.findMany({
+          where: {
+            status: { in: [PUBLIC_CLUB_STATUS, REJECTED_CLUB_STATUS] },
+            evidence_delete_after: { lte: now },
+          },
+          select: { id: true, evidence_image_keys: true },
+        }),
+      ])
+      let processed = 0
+
+      for (const club of clubs) {
+        const result = await tx.club.updateMany({
+          where: {
+            uuid: club.uuid,
+            status: { in: [PUBLIC_CLUB_STATUS, REJECTED_CLUB_STATUS] },
+            evidence_delete_after: { lte: now },
+          },
+          data: { evidence_image_keys: [], evidence_delete_after: null },
+        })
+        if (result.count > 0) {
+          processed += result.count
+          toStringArray(club.evidence_image_keys).forEach((key) => {
+            if (!expiredKeys.has(key)) expiredKeys.set(key, { kind: 'club', id: club.uuid })
+          })
+        }
+      }
+
+      for (const request of requests) {
+        const result = await tx.club_manager_request.updateMany({
+          where: {
+            id: request.id,
+            status: { in: [PUBLIC_CLUB_STATUS, REJECTED_CLUB_STATUS] },
+            evidence_delete_after: { lte: now },
+          },
+          data: { evidence_image_keys: [], evidence_delete_after: null },
+        })
+        if (result.count > 0) {
+          processed += result.count
+          toStringArray(request.evidence_image_keys).forEach((key) => {
+            if (!expiredKeys.has(key)) {
+              expiredKeys.set(key, { kind: 'manager_request', id: request.id })
+            }
+          })
+        }
+      }
+      return processed
+    })
+
+    const deletionResults = await Promise.allSettled(
+      Array.from(expiredKeys.entries()).map(async ([key, owner]) => {
+        const rows = await prisma.$queryRaw<Array<{ linked: boolean }>>`
+          SELECT EXISTS (
+            SELECT 1 FROM club
+            WHERE evidence_image_keys @> jsonb_build_array(${key}::text)
+            UNION ALL
+            SELECT 1 FROM club_manager_request
+            WHERE evidence_image_keys @> jsonb_build_array(${key}::text)
+          ) AS linked
+        `
+        if (rows[0]?.linked) return false
+        try {
+          await deleteAdminEvidenceImage(key)
+          return true
+        } catch (error) {
+          const retryAt = new Date(now.getTime() + 24 * 60 * 60 * 1000)
+          if (owner.kind === 'club') {
+            await prisma.club.updateMany({
+              where: {
+                uuid: owner.id,
+                status: { in: [PUBLIC_CLUB_STATUS, REJECTED_CLUB_STATUS] },
+                evidence_image_keys: { equals: [] },
+                evidence_delete_after: null,
+              },
+              data: { evidence_image_keys: [key], evidence_delete_after: retryAt },
+            })
+          } else {
+            await prisma.club_manager_request.updateMany({
+              where: {
+                id: owner.id,
+                status: { in: [PUBLIC_CLUB_STATUS, REJECTED_CLUB_STATUS] },
+                evidence_image_keys: { equals: [] },
+                evidence_delete_after: null,
+              },
+              data: { evidence_image_keys: [key], evidence_delete_after: retryAt },
+            })
+          }
+          throw error
+        }
+      }),
+    )
+    const deletedObjects = deletionResults.filter(
+      (result) => result.status === 'fulfilled' && result.value,
+    ).length
+    deletionResults.forEach((result) => {
+      if (result.status === 'rejected') {
+        console.error('expired application evidence deletion failed', result.reason)
+      }
+    })
+
+    return { processed_rows: processedRows, deleted_objects: deletedObjects }
+  }
+
   async getAdminClubs({
     status,
     affiliation_type: affiliationType,
@@ -310,6 +432,8 @@ export class AdminClubService {
           reject_reason: isRejected ? (decision.reject_reason?.trim() ?? '') : '',
           is_official_verified: isApproved ? decision.is_official_verified : false,
           verified_at: isApproved && decision.is_official_verified ? processedAt : null,
+          evidence_delete_after:
+            isApproved || isRejected ? getEvidenceDeleteAfter(processedAt) : null,
           updated_at: processedAt,
         },
       })
@@ -605,7 +729,8 @@ export class AdminClubService {
         throw new NotFoundError('manager request not found')
       }
 
-      const processedAt = new Date().toISOString()
+      const processedAtDate = new Date()
+      const processedAt = processedAtDate.toISOString()
       const isApproved = decision.status === PUBLIC_CLUB_STATUS
       const isRejected = decision.status === REJECTED_CLUB_STATUS
       const isPending = decision.status === PENDING_CLUB_STATUS
@@ -650,6 +775,8 @@ export class AdminClubService {
         data: {
           status: decision.status,
           reject_reason: isRejected ? (decision.reject_reason?.trim() ?? '') : '',
+          evidence_delete_after:
+            isApproved || isRejected ? getEvidenceDeleteAfter(processedAtDate) : null,
         },
       })
 

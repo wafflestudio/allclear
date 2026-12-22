@@ -48,6 +48,7 @@ describe('AdminClubService Prisma club status updates', () => {
         reject_reason: '',
         is_official_verified: true,
         verified_at: expect.any(Date),
+        evidence_delete_after: expect.any(Date),
         updated_at: expect.any(Date),
       },
     })
@@ -91,6 +92,7 @@ describe('AdminClubService Prisma club status updates', () => {
         reject_reason: '서류 부족',
         is_official_verified: false,
         verified_at: null,
+        evidence_delete_after: expect.any(Date),
         updated_at: expect.any(Date),
       },
     })
@@ -119,6 +121,7 @@ describe('AdminClubService Prisma club status updates', () => {
         reject_reason: '',
         is_official_verified: false,
         verified_at: null,
+        evidence_delete_after: null,
         updated_at: expect.any(Date),
       },
     })

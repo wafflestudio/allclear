@@ -4,6 +4,7 @@ const { prisma, tx } = vi.hoisted(() => {
   const tx = {
     club: { findFirst: vi.fn(), delete: vi.fn() },
     club_manager: { findFirst: vi.fn(), deleteMany: vi.fn() },
+    club_manager_request: { findMany: vi.fn(), deleteMany: vi.fn() },
     user_notification: { deleteMany: vi.fn() },
   }
   return {
@@ -33,6 +34,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   tx.club.findFirst.mockResolvedValue({ status: 'PENDING' })
   tx.club_manager.findFirst.mockResolvedValue({ id: 1 })
+  tx.club_manager_request.findMany.mockResolvedValue([])
   prisma.club.findFirst.mockResolvedValue({ status: 'PENDING', evidence_image_keys: [] })
   prisma.club_manager.findFirst.mockResolvedValue({ id: 1 })
 })

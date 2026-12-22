@@ -830,8 +830,7 @@ export class ClubService {
     if (currentClub.status !== PENDING_CLUB_STATUS && currentClub.status !== REJECTED_CLUB_STATUS) {
       throw new ConflictError('only pending or rejected clubs can be deleted')
     }
-    await Promise.all(toStringArray(currentClub.evidence_image_keys).map(deleteAdminEvidenceImage))
-
+    const evidenceKeys = toStringArray(currentClub.evidence_image_keys)
     await getPrismaClient().$transaction(async (tx) => {
       const club = await tx.club.findFirst({
         where: { uuid: clubUuid, deleted_at: null },
@@ -860,6 +859,23 @@ export class ClubService {
           type: { in: ['CLUB_REGISTRATION_APPROVED', 'CLUB_REGISTRATION_REJECTED'] },
         },
       })
+      const managerRequests = await tx.club_manager_request.findMany({
+        where: { club_id: clubUuid },
+        select: { id: true, evidence_image_keys: true },
+      })
+      const managerRequestIds = managerRequests.map((request) => request.id)
+      if (managerRequestIds.length > 0) {
+        evidenceKeys.push(
+          ...managerRequests.flatMap((request) => toStringArray(request.evidence_image_keys)),
+        )
+        await tx.user_notification.deleteMany({
+          where: {
+            source_type: 'CLUB_MANAGER_REQUEST',
+            source_id: { in: managerRequestIds.map(toDatabaseIdString) },
+          },
+        })
+        await tx.club_manager_request.deleteMany({ where: { id: { in: managerRequestIds } } })
+      }
       await tx.club_manager.deleteMany({
         where: { club_id: clubUuid },
       })
@@ -867,6 +883,7 @@ export class ClubService {
         where: { uuid: clubUuid },
       })
     })
+    await this.deleteUnlinkedEvidenceImages(evidenceKeys)
   }
 
   private async buildClubPatchFromClubData(
@@ -1090,7 +1107,6 @@ export class ClubService {
     })
     if (candidates.length === 0) throw new NotFoundError('cancellable manager request not found')
     const evidenceKeys = candidates.flatMap((row) => toStringArray(row.evidence_image_keys))
-    await Promise.all(evidenceKeys.map(deleteAdminEvidenceImage))
 
     await getPrismaClient().$transaction(async (tx) => {
       const requests = await tx.club_manager_request.findMany({
@@ -1117,6 +1133,7 @@ export class ClubService {
         where: { id: { in: requestIds } },
       })
     })
+    await this.deleteUnlinkedEvidenceImages(evidenceKeys)
   }
 
   async updateClubManagerRequest(
