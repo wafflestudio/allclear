@@ -105,6 +105,7 @@ export type RequestClubmanagerRequest = {
 	name: string;
 	phone: string;
 	studentId: string;
+	evidenceImageKeys: string[];
 };
 
 export type UpdateClubManagerRequest = {
@@ -113,6 +114,7 @@ export type UpdateClubManagerRequest = {
 	phone?: string;
 	studentId?: string;
 	resubmit?: boolean;
+	evidenceImageKeys?: string[];
 };
 
 export type ClubRequestTarget = {
@@ -219,6 +221,7 @@ export type RemoveSavedClubRequest = {
 };
 
 export type RegisterClubRequest = {
+	evidence_image_keys: string[];
 	club_data: {
 		name: string;
 		type: string;
@@ -299,6 +302,12 @@ export type UploadClubActivityImageResponse = {
 	url: string;
 };
 
+export type UploadEvidenceImageRequest = Pick<
+	UploadManagedClubImageRequest,
+	"uri" | "type" | "name"
+>;
+export type UploadEvidenceImageResponse = { key: string };
+
 export type ListMyClubsResponse = {
 	clubs: Club[];
 	totalSize: number;
@@ -360,6 +369,10 @@ export type ClubRepository = {
 	uploadClubActivityImage: (
 		req: UploadClubActivityImageRequest,
 	) => Promise<UploadClubActivityImageResponse>;
+	uploadEvidenceImage: (
+		req: UploadEvidenceImageRequest,
+	) => Promise<UploadEvidenceImageResponse>;
+	deleteEvidenceImages: (keys: string[]) => Promise<void>;
 	listRandomRecommendations: () => Promise<ListRandomRecommendationsResponse>;
 };
 
@@ -451,6 +464,7 @@ export const getClubRepository = (): ClubRepository => ({
 			name: req.name,
 			phone: req.phone,
 			student_id: req.studentId,
+			evidence_image_keys: req.evidenceImageKeys,
 		});
 	},
 	getClubManagerRequest: async (req) => {
@@ -470,6 +484,9 @@ export const getClubRepository = (): ClubRepository => ({
 			...(req.phone !== undefined && { phone: req.phone }),
 			...(req.studentId !== undefined && { student_id: req.studentId }),
 			...(req.resubmit && { resubmit: true }),
+			...(req.evidenceImageKeys && {
+				evidence_image_keys: req.evidenceImageKeys,
+			}),
 		});
 	},
 	getManagedClubManager: async (req) => {
@@ -560,6 +577,28 @@ export const getClubRepository = (): ClubRepository => ({
 		);
 
 		return response;
+	},
+	uploadEvidenceImage: async (req) => {
+		const formData = new FormData();
+		formData.append("file", {
+			uri: req.uri,
+			type: req.type,
+			name: req.name,
+		} as unknown as Blob);
+		return apiConnector.post<UploadEvidenceImageResponse>(
+			"/v2/club-application-evidence",
+			formData as unknown as object,
+			{ timeout: 60000, headers: { "Content-Type": "multipart/form-data" } },
+		);
+	},
+	deleteEvidenceImages: async (keys) => {
+		const params = new URLSearchParams();
+		for (const key of keys) {
+			params.append("key", key);
+		}
+		await apiConnector.delete<void>(
+			`/v2/club-application-evidence?${params.toString()}`,
+		);
 	},
 	updateManagedClub: async (req) => {
 		const { uuid, manager_data: managerData, resubmit, ...clubData } = req;

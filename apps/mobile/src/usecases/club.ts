@@ -35,6 +35,8 @@ import type {
 	UpdateManagedClubResponse,
 	UploadClubActivityImageRequest,
 	UploadClubActivityImageResponse,
+	UploadEvidenceImageRequest,
+	UploadEvidenceImageResponse,
 	UploadManagedClubImageRequest,
 	UploadManagedClubImageResponse,
 } from "@/repositories/club";
@@ -90,6 +92,10 @@ export type ClubService = {
 	uploadClubActivityImage: (
 		req: UploadClubActivityImageRequest,
 	) => Promise<UploadClubActivityImageResponse>;
+	uploadEvidenceImage: (
+		req: UploadEvidenceImageRequest,
+	) => Promise<UploadEvidenceImageResponse>;
+	deleteEvidenceImages: (keys: string[]) => Promise<void>;
 	listRandomRecommendations: () => Promise<ListRandomRecommendationsResponse>;
 };
 
@@ -131,5 +137,7 @@ export const getClubService = ({ repositories }: Deps): ClubService => ({
 	uploadManagedClubImage: (req) => repositories[0].uploadManagedClubImage(req),
 	uploadClubActivityImage: (req) =>
 		repositories[0].uploadClubActivityImage(req),
+	uploadEvidenceImage: (req) => repositories[0].uploadEvidenceImage(req),
+	deleteEvidenceImages: (keys) => repositories[0].deleteEvidenceImages(keys),
 	listRandomRecommendations: () => repositories[0].listRandomRecommendations(),
 });
