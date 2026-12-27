@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { formatDate } from 'src/admin/constants'
 import type { ClubStatus, ManagerRequest } from 'src/admin/types'
 import { EvidenceGallery } from './EvidenceGallery'
+import { ImagePreviewModal } from './ImagePreviewModal'
 import { ClubDetailModal, EmptyState, ErrorState, LoadingRows, StatusBadge } from './ui'
 
 type DecidePayload = {
@@ -53,6 +54,7 @@ const ManagerRequestCard = ({
     message: string
   } | null>(null)
   const [showClubDetail, setShowClubDetail] = useState(false)
+  const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null)
 
   const requestConfirm = (payload: DecidePayload, message: string) => {
     if (payload.status === 'REJECTED' && !rejectReason.trim()) {
@@ -180,6 +182,7 @@ const ManagerRequestCard = ({
         <EvidenceGallery
           count={item.evidence_image_count}
           endpoint={`/api/v2/admin/clubs/manager-requests/${item.id}/evidence`}
+          onPreview={setPreviewImage}
         />
       </article>
 
@@ -213,6 +216,14 @@ const ManagerRequestCard = ({
               )}
             </>
           )}
+        />
+      )}
+
+      {previewImage && (
+        <ImagePreviewModal
+          src={previewImage.src}
+          alt={previewImage.alt}
+          onClose={() => setPreviewImage(null)}
         />
       )}
 
