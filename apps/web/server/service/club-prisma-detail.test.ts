@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { prisma } = vi.hoisted(() => ({
   prisma: {
+    club: { findUnique: vi.fn() },
     club_manager: { findMany: vi.fn() },
     club_verification_request: { findUnique: vi.fn() },
     user_activity_log: { create: vi.fn() },
@@ -66,6 +67,7 @@ function createService() {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  prisma.club.findUnique.mockResolvedValue({ evidence_image_keys: [] })
   prisma.club_manager.findMany.mockResolvedValue([])
   prisma.club_verification_request.findUnique.mockResolvedValue(null)
   prisma.user_activity_log.create.mockResolvedValue({ id: BigInt(1) })

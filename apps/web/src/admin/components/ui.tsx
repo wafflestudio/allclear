@@ -2,6 +2,8 @@ import React from 'react'
 import { STATUS_FILTERS, statusClassNames, statusLabels } from 'src/admin/constants'
 import { useClubDetail } from 'src/admin/hooks'
 import type { AdminClubDetail, ClubStatus, DecisionStatus, StatusFilter } from 'src/admin/types'
+import { EvidenceGallery } from './EvidenceGallery'
+import { ImagePreviewModal } from './ImagePreviewModal'
 
 export const StatusBadge = ({ status }: { status?: ClubStatus }) => {
   if (!status) {
@@ -303,6 +305,7 @@ export const ClubDetailModal = ({
   sidebar: (detail: AdminClubDetail) => React.ReactNode
 }) => {
   const { data, isLoading, error } = useClubDetail(clubUuid)
+  const [previewImage, setPreviewImage] = React.useState<{ src: string; alt: string } | null>(null)
   const detail = data?.data
 
   return (
@@ -395,11 +398,15 @@ export const ClubDetailModal = ({
                   {detail.club_data.activity_image_urls.length > 0 ? (
                     <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
                       {detail.club_data.activity_image_urls.map((url, index) => (
-                        <a
+                        <button
                           key={`${url}-${index}`}
-                          href={url}
-                          target="_blank"
-                          rel="noreferrer"
+                          type="button"
+                          onClick={() =>
+                            setPreviewImage({
+                              src: url,
+                              alt: `${detail.club_data.name} 활동 사진 ${index + 1}`,
+                            })
+                          }
                           className="block overflow-hidden rounded-md border border-slate-200 bg-slate-50"
                         >
                           <img
@@ -407,13 +414,18 @@ export const ClubDetailModal = ({
                             alt={`${detail.club_data.name} 활동 사진 ${index + 1}`}
                             className="aspect-[4/3] w-full object-cover"
                           />
-                        </a>
+                        </button>
                       ))}
                     </div>
                   ) : (
                     <p className="mt-2 text-sm text-slate-500">등록된 활동 사진이 없습니다.</p>
                   )}
                 </div>
+                <EvidenceGallery
+                  count={detail.club_data.evidence_image_count}
+                  endpoint={`/api/v2/admin/clubs/${detail.club_data.uuid}/evidence`}
+                  onPreview={setPreviewImage}
+                />
               </div>
               <aside className="rounded-md border border-slate-200 bg-slate-50 p-4">
                 {sidebar(detail)}
@@ -422,6 +434,13 @@ export const ClubDetailModal = ({
           )}
         </div>
       </section>
+      {previewImage && (
+        <ImagePreviewModal
+          src={previewImage.src}
+          alt={previewImage.alt}
+          onClose={() => setPreviewImage(null)}
+        />
+      )}
     </div>
   )
 }
