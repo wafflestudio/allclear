@@ -28,7 +28,7 @@ import type {
 } from 'server/http/schemas/managers'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../domain/error'
 import type { ClubCategory } from '../domain/model/ClubCategory'
-import { deleteAdminEvidenceImage } from '../infra/client/s3'
+import { deleteAdminEvidenceImage, getAdminEvidenceImage } from '../infra/client/s3'
 import type { Prisma, club as PrismaClub } from '../infra/database/generated/prisma/client'
 import { getPrismaClient } from '../infra/database/prisma'
 import { toClubDomainSource } from '../infra/database/prisma-club-mapping'
@@ -116,7 +116,7 @@ export class ClubService {
 
   async getManagedClubByUuid(clubUuid: string, serviceUserId: string): Promise<ManagedClubDetail> {
     await this.clubAccessService.assertManagedClub(clubUuid, serviceUserId)
-    const [club, managers, verificationRequest] = await Promise.all([
+    const [club, managers, verificationRequest, persistedEvidence] = await Promise.all([
       this.clubAccessService.getExistingClub(clubUuid),
       getPrismaClient().club_manager.findMany({
         where: { club_id: clubUuid, deleted_at: null },
@@ -133,7 +133,22 @@ export class ClubService {
           created_at: true,
         },
       }),
+      getPrismaClient().club.findUnique({
+        where: { uuid: clubUuid },
+        select: { evidence_image_keys: true },
+      }),
     ])
+    const evidenceImageKeys = Array.isArray(persistedEvidence?.evidence_image_keys)
+      ? persistedEvidence.evidence_image_keys.filter(
+          (key): key is string => typeof key === 'string',
+        )
+      : []
+    const evidenceImageDataUris = await Promise.all(
+      evidenceImageKeys.map(async (key) => {
+        const image = await getAdminEvidenceImage(key)
+        return `data:${image.contentType};base64,${image.body.toString('base64')}`
+      }),
+    )
     const verificationStatus = club.isOfficialVerified
       ? 'VERIFIED'
       : verificationRequest?.status === PENDING_CLUB_STATUS
@@ -150,6 +165,8 @@ export class ClubService {
 
     return {
       ...toClubDomain(club),
+      evidenceImageDataUris,
+      evidenceImageKeys,
       managers: managers.map((m) => ({
         serviceUserId: m.service_user_id,
         name: m.name,

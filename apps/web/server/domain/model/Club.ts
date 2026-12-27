@@ -17,6 +17,8 @@ export type ClubManager = {
 export type ManagedClubDetail = Club & {
   managers: ClubManager[]
   officialVerification: ManagedOfficialVerification
+  evidenceImageDataUris: string[]
+  evidenceImageKeys: string[]
 }
 
 export type ManagedOfficialVerificationStatus = 'VERIFIED' | 'PENDING' | 'REJECTED' | 'UNVERIFIED'
