@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { prisma, toClubDomain } = vi.hoisted(() => ({
   prisma: {
     club: { findMany: vi.fn() },
+    college_major: { findMany: vi.fn() },
     club_manager: { findMany: vi.fn() },
   },
   toClubDomain: vi.fn((club: { uuid: string }, review: unknown) => ({
@@ -17,11 +18,54 @@ vi.mock('server/domain/model/Club', () => ({ toClubDomain }))
 vi.mock('../club.service', () => ({ ClubService: class ClubService {} }))
 
 import type { ClubDomainSource } from 'server/domain/model/Club'
+import { SearchService } from '../search.service'
 import { SearchResultHydratorService } from './search-result-hydrator.service'
 import { SearchTypoCorrectionService } from './search-typo-correction.service'
 
 beforeEach(() => {
   vi.clearAllMocks()
+})
+
+it('keeps phrase matches and deduplicates word matches', async () => {
+  const service = new SearchService()
+  const search = vi.fn().mockResolvedValue([{ uuid: 'phrase' }])
+  const searchTerms = vi.fn().mockResolvedValue([{ uuid: 'phrase' }, { uuid: 'cross-field' }])
+  const findCorrectedQuery = vi.fn()
+  Object.defineProperties(service, {
+    searchQueryService: { value: { search, searchTerms } },
+    searchLogService: { value: { logSearch: vi.fn() } },
+    typoCorrectionService: { value: { findCorrectedQuery } },
+    hydratorService: { value: { toClubs: (entities: unknown[]) => entities } },
+    sortService: { value: { sort: (clubs: unknown[]) => clubs } },
+  })
+
+  await expect(service.searchWithTypoCorrection('물리 밴드')).resolves.toEqual({
+    clubs: [{ uuid: 'phrase' }, { uuid: 'cross-field' }],
+    correctedQuery: null,
+    isTypoCorrected: false,
+  })
+  expect(findCorrectedQuery).not.toHaveBeenCalled()
+})
+
+it('does not correct a query when word matches exist', async () => {
+  const service = new SearchService()
+  const search = vi.fn().mockResolvedValue([])
+  const searchTerms = vi.fn().mockResolvedValue([{ uuid: 'cross-field' }])
+  const findCorrectedQuery = vi.fn()
+  Object.defineProperties(service, {
+    searchQueryService: { value: { search, searchTerms } },
+    searchLogService: { value: { logSearch: vi.fn() } },
+    typoCorrectionService: { value: { findCorrectedQuery } },
+    hydratorService: { value: { toClubs: (entities: unknown[]) => entities } },
+    sortService: { value: { sort: (clubs: unknown[]) => clubs } },
+  })
+
+  await expect(service.searchWithTypoCorrection('물리 밴드드')).resolves.toEqual({
+    clubs: [{ uuid: 'cross-field' }],
+    correctedQuery: null,
+    isTypoCorrected: false,
+  })
+  expect(findCorrectedQuery).not.toHaveBeenCalled()
 })
 
 describe('SearchTypoCorrectionService with Prisma', () => {
@@ -34,6 +78,7 @@ describe('SearchTypoCorrectionService with Prisma', () => {
     prisma.club.findMany.mockResolvedValue([
       { name: 'music', short_description: 'club activities' },
     ])
+    prisma.college_major.findMany.mockResolvedValue([])
     await expect(new SearchTypoCorrectionService().findCorrectedQuery('musc')).resolves.toBe(
       'music',
     )
