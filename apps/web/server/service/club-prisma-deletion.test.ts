@@ -2,11 +2,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { prisma, tx } = vi.hoisted(() => {
   const tx = {
-    club: { findFirst: vi.fn(), updateMany: vi.fn() },
-    club_manager: { findFirst: vi.fn(), updateMany: vi.fn() },
+    club: { findFirst: vi.fn(), delete: vi.fn() },
+    club_manager: { findFirst: vi.fn(), deleteMany: vi.fn() },
+    club_manager_request: { findMany: vi.fn(), deleteMany: vi.fn() },
     user_notification: { deleteMany: vi.fn() },
   }
-  return { prisma: { $transaction: vi.fn(async (callback) => callback(tx)) }, tx }
+  return {
+    prisma: {
+      $transaction: vi.fn(async (callback) => callback(tx)),
+      club: { findFirst: vi.fn() },
+      club_manager: { findFirst: vi.fn() },
+    },
+    tx,
+  }
 })
 
 vi.mock('../provider', () => ({
@@ -26,10 +34,13 @@ beforeEach(() => {
   vi.clearAllMocks()
   tx.club.findFirst.mockResolvedValue({ status: 'PENDING' })
   tx.club_manager.findFirst.mockResolvedValue({ id: 1 })
+  tx.club_manager_request.findMany.mockResolvedValue([])
+  prisma.club.findFirst.mockResolvedValue({ status: 'PENDING', evidence_image_keys: [] })
+  prisma.club_manager.findFirst.mockResolvedValue({ id: 1 })
 })
 
 describe('ClubService Prisma registration deletion', () => {
-  it('soft deletes the club and manager and removes registration notifications atomically', async () => {
+  it('hard deletes the club and manager and removes registration notifications atomically', async () => {
     await new ClubService().deleteManagedClub(clubUuid, serviceUserId)
 
     expect(prisma.$transaction).toHaveBeenCalledOnce()
@@ -48,17 +59,12 @@ describe('ClubService Prisma registration deletion', () => {
         type: { in: ['CLUB_REGISTRATION_APPROVED', 'CLUB_REGISTRATION_REJECTED'] },
       },
     })
-    const managerUpdate = tx.club_manager.updateMany.mock.calls[0][0]
-    const clubUpdate = tx.club.updateMany.mock.calls[0][0]
-    expect(managerUpdate).toMatchObject({ where: { club_id: clubUuid, deleted_at: null } })
-    expect(clubUpdate).toMatchObject({ where: { uuid: clubUuid, deleted_at: null } })
-    expect(managerUpdate.data.deleted_at).toBeInstanceOf(Date)
-    expect(managerUpdate.data.updated_at).toBe(managerUpdate.data.deleted_at)
-    expect(clubUpdate.data.deleted_at).toBe(managerUpdate.data.deleted_at)
+    expect(tx.club_manager.deleteMany).toHaveBeenCalledWith({ where: { club_id: clubUuid } })
+    expect(tx.club.delete).toHaveBeenCalledWith({ where: { uuid: clubUuid } })
   })
 
   it('does not write when the club is missing', async () => {
-    tx.club.findFirst.mockResolvedValueOnce(null)
+    prisma.club.findFirst.mockResolvedValueOnce(null)
     await expect(
       new ClubService().deleteManagedClub(clubUuid, serviceUserId),
     ).rejects.toBeInstanceOf(NotFoundError)
@@ -67,7 +73,7 @@ describe('ClubService Prisma registration deletion', () => {
   })
 
   it('does not write when the requester is not the active manager', async () => {
-    tx.club_manager.findFirst.mockResolvedValueOnce(null)
+    prisma.club_manager.findFirst.mockResolvedValueOnce(null)
     await expect(
       new ClubService().deleteManagedClub(clubUuid, serviceUserId),
     ).rejects.toBeInstanceOf(ForbiddenError)
@@ -75,11 +81,11 @@ describe('ClubService Prisma registration deletion', () => {
   })
 
   it('does not delete an approved club', async () => {
-    tx.club.findFirst.mockResolvedValueOnce({ status: 'APPROVED' })
+    prisma.club.findFirst.mockResolvedValueOnce({ status: 'APPROVED', evidence_image_keys: [] })
     await expect(
       new ClubService().deleteManagedClub(clubUuid, serviceUserId),
     ).rejects.toBeInstanceOf(ConflictError)
     expect(tx.user_notification.deleteMany).not.toHaveBeenCalled()
-    expect(tx.club.updateMany).not.toHaveBeenCalled()
+    expect(tx.club.delete).not.toHaveBeenCalled()
   })
 })

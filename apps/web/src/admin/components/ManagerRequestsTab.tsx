@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { formatDate } from 'src/admin/constants'
 import type { ClubStatus, ManagerRequest } from 'src/admin/types'
+import { EvidenceGallery } from './EvidenceGallery'
 import { ClubDetailModal, EmptyState, ErrorState, LoadingRows, StatusBadge } from './ui'
 
 type DecidePayload = {
@@ -176,6 +177,10 @@ const ManagerRequestCard = ({
             )}
           </div>
         </div>
+        <EvidenceGallery
+          count={item.evidence_image_count}
+          endpoint={`/api/v2/admin/clubs/manager-requests/${item.id}/evidence`}
+        />
       </article>
 
       {showClubDetail && (

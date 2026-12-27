@@ -63,7 +63,11 @@ describe('AdminClubService Prisma manager request status updates', () => {
     })
     expect(tx.club_manager_request.update).toHaveBeenCalledWith({
       where: { id: BigInt(requestId) },
-      data: { status: 'APPROVED', reject_reason: '' },
+      data: {
+        status: 'APPROVED',
+        reject_reason: '',
+        evidence_image_keys: [],
+      },
     })
     expect(tx.user_notification.create).toHaveBeenCalledWith({
       data: {
@@ -91,7 +95,10 @@ describe('AdminClubService Prisma manager request status updates', () => {
     expect(tx.club_manager.create).not.toHaveBeenCalled()
     expect(tx.club_manager_request.update).toHaveBeenCalledWith({
       where: { id: BigInt(requestId) },
-      data: { status: 'REJECTED', reject_reason: '사유' },
+      data: {
+        status: 'REJECTED',
+        reject_reason: '사유',
+      },
     })
     expect(tx.user_notification.create).toHaveBeenCalledWith({
       data: expect.objectContaining({

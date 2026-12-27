@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { formatDate } from 'src/admin/constants'
 import type { AdminClub, AdminClubDetail, ClubStatus } from 'src/admin/types'
+import { EvidenceGallery } from './EvidenceGallery'
 import { ClubDetailModal, EmptyState, ErrorState, LoadingRows, StatusBadge } from './ui'
 
 type DecidePayload = {
@@ -149,6 +150,11 @@ const ClubDecisionSidebar = ({
         </p>
         <p className="break-all text-xs text-slate-500">{detail.manager_data.service_user_id}</p>
       </div>
+
+      <EvidenceGallery
+        count={detail.club_data.evidence_image_count}
+        endpoint={`/api/v2/admin/clubs/${detail.club_data.uuid}/evidence`}
+      />
 
       <div className="mt-5 border-t border-slate-200 pt-4">
         {isPending ? (

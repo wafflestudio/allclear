@@ -39,6 +39,19 @@ export const request = async <T>(url: string, init?: FetchOptions): Promise<T> =
   return response.json() as Promise<T>
 }
 
+export const fetchAdminEvidenceImage = async (url: string): Promise<Blob> => {
+  const token =
+    typeof window === 'undefined' ? null : window.localStorage.getItem(ADMIN_AUTH_TOKEN_KEY)
+  const response = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    cache: 'no-store',
+  })
+  if (!response.ok) {
+    throw new Error((await response.text()) || `Request failed with ${response.status}`)
+  }
+  return response.blob()
+}
+
 export const verifyAdminRole = async (token: string): Promise<void> => {
   const res = await fetch('/api/v2/admin/me', {
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

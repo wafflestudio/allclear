@@ -48,6 +48,7 @@ describe('AdminClubService Prisma club status updates', () => {
         reject_reason: '',
         is_official_verified: true,
         verified_at: expect.any(Date),
+        evidence_image_keys: [],
         updated_at: expect.any(Date),
       },
     })

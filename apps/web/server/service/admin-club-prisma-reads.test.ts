@@ -35,6 +35,7 @@ const clubRow = {
   sns_urls: ['https://example.com'],
   introduction: '소개',
   activity_image_urls: ['https://example.com/activity.png'],
+  evidence_image_keys: [],
   reject_reason: null,
 }
 

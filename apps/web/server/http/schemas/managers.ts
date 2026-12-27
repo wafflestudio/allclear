@@ -45,6 +45,7 @@ export const ClubManagerRequestSchema = z
     name: z.string().trim().nonempty(),
     phone: z.string().trim().nonempty(),
     student_id: z.string().trim().nonempty(),
+    evidence_image_keys: z.array(z.string().min(1)).min(1).max(5).optional(),
   })
   .openapi('ClubManagerRequest')
 
@@ -130,6 +131,7 @@ export type ClubData = z.infer<typeof ClubDataSchema>
 export const ClubRegisterRequestSchema = z
   .object({
     club_data: ClubDataSchema,
+    evidence_image_keys: z.array(z.string().min(1)).min(1).max(5).optional(),
     manager_data: z.object({
       name: z.string().trim().nonempty(),
       phone: z.string().trim().nonempty(),
@@ -157,12 +159,14 @@ export const ManagedClubUpdateSchema = z.object(clubDraftShape).openapi('Managed
 export const ManagedClubPatchSchema = z
   .object({
     club_data: ClubDataSchema.partial().optional(),
+    evidence_image_keys: z.array(z.string().min(1)).min(1).max(5).optional(),
     manager_data: ClubRegistrationManagerPatchSchema.optional(),
     resubmit: z.literal(true).optional(),
   })
   .refine(
     (data) =>
       (data.club_data !== undefined && Object.keys(data.club_data).length > 0) ||
+      data.evidence_image_keys !== undefined ||
       data.manager_data !== undefined ||
       data.resubmit === true,
     {
