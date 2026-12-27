@@ -65,6 +65,8 @@ const MyPageScreen = () => {
 	} | null>(null);
 	const [cancelRequestClub, setCancelRequestClub] =
 		useState<ManagedClubListItem | null>(null);
+	const [cancelRequestModalVisible, setCancelRequestModalVisible] =
+		useState(false);
 	const [requestRemovalSuccess, setRequestRemovalSuccess] = useState<
 		"cancelled" | "deleted" | null
 	>(null);
@@ -215,7 +217,7 @@ const MyPageScreen = () => {
 			return clubService.cancelClubManagerRequest({ clubId: club.uuid });
 		},
 		onSuccess: (_data, club) => {
-			setCancelRequestClub(null);
+			setCancelRequestModalVisible(false);
 			setRequestRemovalSuccess(
 				isRejectedRequest(club) ? "deleted" : "cancelled",
 			);
@@ -254,7 +256,7 @@ const MyPageScreen = () => {
 
 	const handleCloseCancelRequestModal = () => {
 		if (!cancelRequestMutation.isPending) {
-			setCancelRequestClub(null);
+			setCancelRequestModalVisible(false);
 		}
 	};
 
@@ -343,7 +345,10 @@ const MyPageScreen = () => {
 					<TouchableOpacity
 						style={styles.manageClubBtnOutline}
 						activeOpacity={0.7}
-						onPress={() => setCancelRequestClub(club)}
+						onPress={() => {
+							setCancelRequestClub(club);
+							setCancelRequestModalVisible(true);
+						}}
 					>
 						<Text style={styles.manageClubBtnOutlineText}>신청취소</Text>
 					</TouchableOpacity>
@@ -378,7 +383,10 @@ const MyPageScreen = () => {
 					<TouchableOpacity
 						style={styles.manageClubBtnOutline}
 						activeOpacity={0.7}
-						onPress={() => setCancelRequestClub(club)}
+						onPress={() => {
+							setCancelRequestClub(club);
+							setCancelRequestModalVisible(true);
+						}}
 					>
 						<Text style={styles.manageClubBtnOutlineText}>신청 취소</Text>
 					</TouchableOpacity>
@@ -540,7 +548,7 @@ const MyPageScreen = () => {
 				hasCancel
 			/>
 			<AlertModal
-				visible={cancelRequestClub !== null}
+				visible={cancelRequestModalVisible}
 				onClose={handleCloseCancelRequestModal}
 				title={
 					cancelRequestClub && isRejectedRequest(cancelRequestClub)

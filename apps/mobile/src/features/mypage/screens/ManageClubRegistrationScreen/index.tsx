@@ -46,6 +46,14 @@ type AdminFormErrors = {
 	studentId?: string;
 };
 
+const getHttpStatus = (error: unknown): number | undefined => {
+	if (typeof error !== "object" || error === null || !("response" in error)) {
+		return undefined;
+	}
+	const response = (error as { response?: { status?: unknown } }).response;
+	return typeof response?.status === "number" ? response.status : undefined;
+};
+
 const ManageClubRegistrationScreen = () => {
 	const { clubService } = useContext(serviceContext);
 	const { user } = useProfile();
@@ -233,7 +241,7 @@ const ManageClubRegistrationScreen = () => {
 
 	const handleBack = () => {
 		if (formStep === "evidence") {
-			setFormStep("clubSearch");
+			setFormStep(isEditMode ? "form" : "clubSearch");
 			return;
 		}
 
@@ -278,6 +286,11 @@ const ManageClubRegistrationScreen = () => {
 		if (editClubId && isManagerRequestEditMode) {
 			if (isSubmittingRequest || (!isResubmission && !hasManagerInfoChanges))
 				return;
+			if (isResubmission) {
+				setEvidenceImages([]);
+				setFormStep("evidence");
+				return;
+			}
 
 			setIsSubmittingRequest(true);
 			try {
@@ -292,7 +305,7 @@ const ManageClubRegistrationScreen = () => {
 					...(adminForm.studentId !== initialManagerInfo?.studentId && {
 						studentId: adminForm.studentId,
 					}),
-					...(isResubmission && { resubmit: true }),
+					...(isResubmission ? { resubmit: true } : {}),
 				});
 				queryClient.setQueryData(
 					["clubManagerInfo", editMode, editClubId],
@@ -314,8 +327,10 @@ const ManageClubRegistrationScreen = () => {
 		setSelectedClubId(clubId);
 	};
 
-	const submitClubRequest = async (club: Club) => {
+	const submitClubRequest = async (club?: Club) => {
 		if (isSubmittingRequest) return;
+		const clubId = editClubId ?? club?.uuid;
+		if (!clubId) return;
 
 		setIsSubmittingRequest(true);
 		const uploadedEvidenceKeys: string[] = [];
@@ -339,16 +354,53 @@ const ManageClubRegistrationScreen = () => {
 			return;
 		}
 		try {
-			await clubService.requestClubManager({
-				clubId: club.uuid,
-				name: adminForm.name,
-				phone: adminForm.phone,
-				studentId: adminForm.studentId,
-				evidenceImageKeys: uploadedEvidenceKeys,
-			});
+			if (editClubId && isManagerRequestEditMode && isResubmission) {
+				await clubService.updateClubManagerRequest({
+					clubId: editClubId,
+					name: adminForm.name,
+					phone: adminForm.phone,
+					studentId: adminForm.studentId,
+					resubmit: true,
+					evidenceImageKeys: uploadedEvidenceKeys,
+				});
+			} else {
+				await clubService.requestClubManager({
+					clubId,
+					name: adminForm.name,
+					phone: adminForm.phone,
+					studentId: adminForm.studentId,
+					evidenceImageKeys: uploadedEvidenceKeys,
+				});
+			}
 			if (isEditMode || isResubmission) setIsSuccessModalVisible(true);
 			else setIsApprovalGuideVisible(true);
-		} catch {
+		} catch (error) {
+			const status = getHttpStatus(error);
+			if (status !== undefined && status >= 400 && status < 500) {
+				await clubService
+					.deleteEvidenceImages(uploadedEvidenceKeys)
+					.catch(() => undefined);
+			} else {
+				try {
+					const { clubs } = await clubService.listManageClubs();
+					const requestWasSubmitted = clubs.some(
+						(managedClub) =>
+							managedClub.uuid === clubId &&
+							(managedClub.managementStatus === "MANAGER_REQUEST_PENDING" ||
+								managedClub.managementStatus === "APPROVED"),
+					);
+					if (requestWasSubmitted) {
+						if (isEditMode || isResubmission) setIsSuccessModalVisible(true);
+						else setIsApprovalGuideVisible(true);
+						return;
+					}
+					await clubService
+						.deleteEvidenceImages(uploadedEvidenceKeys)
+						.catch(() => undefined);
+				} catch {
+					// Keep uploaded evidence when submission status cannot be confirmed.
+				}
+			}
 			setIsErrorModalVisible(true);
 		} finally {
 			setIsSubmittingRequest(false);
@@ -386,6 +438,10 @@ const ManageClubRegistrationScreen = () => {
 
 	const handleEvidenceRequestConfirm = () => {
 		setIsEvidenceRequestConfirmVisible(false);
+		if (isEditMode && isManagerRequestEditMode && isResubmission) {
+			void submitClubRequest();
+			return;
+		}
 		if (!clubPendingRequest) return;
 		void submitClubRequest(clubPendingRequest);
 	};

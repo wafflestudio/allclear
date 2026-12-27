@@ -12,6 +12,7 @@ export type ManagedClubManagerData = {
 
 export type ManagedClubUpdateBody<TClubData extends object> = {
 	resubmit?: boolean;
+	evidence_image_keys?: string[];
 	club_data?: TClubData;
 	manager_data?: ManagedClubManagerData;
 };
@@ -20,6 +21,7 @@ export const buildManagedClubUpdateBody = <TClubData extends object>(
 	clubData: TClubData,
 	managerData?: ManagedClubManagerPatch,
 	resubmit = false,
+	evidenceImageKeys?: string[],
 ): ManagedClubUpdateBody<TClubData> => {
 	const managerPayload = managerData
 		? {
@@ -32,6 +34,7 @@ export const buildManagedClubUpdateBody = <TClubData extends object>(
 		: undefined;
 	const body: ManagedClubUpdateBody<TClubData> = {
 		...(resubmit && { resubmit: true }),
+		...(evidenceImageKeys && { evidence_image_keys: evidenceImageKeys }),
 		...(Object.keys(clubData).length > 0 && { club_data: clubData }),
 		...(managerPayload &&
 			Object.keys(managerPayload).length > 0 && {
@@ -39,7 +42,12 @@ export const buildManagedClubUpdateBody = <TClubData extends object>(
 			}),
 	};
 
-	if (!body.resubmit && !body.club_data && !body.manager_data) {
+	if (
+		!body.resubmit &&
+		!body.evidence_image_keys &&
+		!body.club_data &&
+		!body.manager_data
+	) {
 		throw new Error("At least one managed club field is required");
 	}
 

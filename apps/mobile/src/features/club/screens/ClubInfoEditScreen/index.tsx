@@ -104,6 +104,13 @@ type SuccessModalProps = {
 };
 
 const TILE_SIZE = (Dimensions.get("window").width - s(20) * 2 - s(12) * 2) / 3;
+const getHttpStatus = (error: unknown): number | undefined => {
+	if (typeof error !== "object" || error === null || !("response" in error)) {
+		return undefined;
+	}
+	const response = (error as { response?: { status?: unknown } }).response;
+	return typeof response?.status === "number" ? response.status : undefined;
+};
 
 const initialFormData: ClubInfoEditFormData = {
 	clubImage: null,
@@ -793,6 +800,7 @@ const ClubInfoEditScreen = () => {
 	const [showDepartmentDropdown, setShowDepartmentDropdown] = useState(false);
 	const [departmentSearch, setDepartmentSearch] = useState("");
 	const [imageFile, setImageFile] = useState<ImageFile | null>(null);
+	const [evidenceImages, setEvidenceImages] = useState<EditableImage[]>([]);
 	const [showSuccessModal, setShowSuccessModal] = useState(false);
 
 	const { data: club, isLoading } = useQuery({
@@ -804,12 +812,20 @@ const ClubInfoEditScreen = () => {
 		queryFn: () => userService.listCollegeMajors({ includeNullMajor: true }),
 		select: (data) => buildDepartmentOptions(data.majors),
 	});
+	const canEditRegistrationEvidence =
+		fromClubRegistrationEdit && (isResubmission || club?.status === "PENDING");
 
 	useEffect(() => {
 		if (club) {
 			setFormData(mapClubToFormData(club));
 			setMinActivityPeriodMode(getInitialMinActivityPeriodMode(club));
 			setImageFile(null);
+			setEvidenceImages(
+				(club.evidenceImageDataUris ?? []).map((uri, index) => ({
+					id: `evidence-remote-${index}`,
+					uri,
+				})),
+			);
 		}
 	}, [club]);
 
@@ -1022,7 +1038,10 @@ const ClubInfoEditScreen = () => {
 			JSON.stringify(initialActivityImageUrls);
 	const hasChanges = !!imageFile || !!updateRequest || activityImagesChanged;
 	const hasAnyChanges =
-		hasChanges || managerData !== undefined || isResubmission;
+		hasChanges ||
+		managerData !== undefined ||
+		isResubmission ||
+		evidenceImages.some((image) => image.file !== undefined);
 
 	const { mutate: updateClub, isPending: isSubmitting } = useMutation({
 		mutationFn: async () => {
@@ -1058,9 +1077,67 @@ const ClubInfoEditScreen = () => {
 			if (isResubmission) {
 				request.resubmit = true;
 			}
+			const evidenceFiles = canEditRegistrationEvidence
+				? evidenceImages.flatMap((image) => (image.file ? [image.file] : []))
+				: [];
+			const uploadedEvidenceKeys: string[] = [];
+			try {
+				for (const file of evidenceFiles) {
+					const uploaded = await clubService.uploadEvidenceImage(file);
+					uploadedEvidenceKeys.push(uploaded.key);
+				}
+			} catch (error) {
+				if (uploadedEvidenceKeys.length > 0) {
+					await clubService
+						.deleteEvidenceImages(uploadedEvidenceKeys)
+						.catch(() => undefined);
+				}
+				throw error;
+			}
+			if (uploadedEvidenceKeys.length > 0) {
+				request.evidence_image_keys = uploadedEvidenceKeys;
+			}
 
 			if (Object.keys(request).length > 1) {
-				return clubService.updateManagedClub(request);
+				try {
+					return await clubService.updateManagedClub(request);
+				} catch (error) {
+					const status = getHttpStatus(error);
+					if (status !== undefined && status >= 400 && status < 500) {
+						await clubService
+							.deleteEvidenceImages(uploadedEvidenceKeys)
+							.catch(() => undefined);
+					} else if (uploadedEvidenceKeys.length > 0) {
+						try {
+							const currentClub = await clubService.getManagedClubDetail({
+								uuid: clubId,
+							});
+							const updateConfirmed = isResubmission
+								? currentClub.status === "PENDING" ||
+									currentClub.status === "APPROVED"
+								: uploadedEvidenceKeys.every((key) =>
+										currentClub.evidenceImageKeys?.includes(key),
+									);
+							if (!updateConfirmed) {
+								await clubService
+									.deleteEvidenceImages(uploadedEvidenceKeys)
+									.catch(() => undefined);
+							} else {
+								return {
+									success: true,
+									message: "동아리 등록을 재신청했어요.",
+									data: {
+										club_uuid: clubId,
+										updated_at: new Date().toISOString(),
+									},
+								};
+							}
+						} catch {
+							// Keep the files when the resubmission status cannot be confirmed.
+						}
+					}
+					throw error;
+				}
 			}
 		},
 		onSuccess: async () => {
@@ -1205,6 +1282,24 @@ const ClubInfoEditScreen = () => {
 								})
 							}
 						/>
+
+						{canEditRegistrationEvidence && (
+							<ImageUploadField
+								title="증빙자료"
+								description="운영진임을 확인할 수 있는 자료를 최대 5장 첨부해 주세요."
+								images={evidenceImages}
+								onChange={(images) => {
+									const addedImages = images.filter(
+										(image) => image.file !== undefined,
+									);
+									setEvidenceImages(
+										addedImages.length > 0 ? addedImages : images,
+									);
+								}}
+								maxCount={5}
+								fileNamePrefix="club_evidence"
+							/>
+						)}
 					</View>
 
 					<ClubEditFooter

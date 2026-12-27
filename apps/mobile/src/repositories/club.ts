@@ -67,6 +67,8 @@ export type ClubManager = {
 export type ManagedClubDetail = Club & {
 	managers: ClubManager[];
 	officialVerification: ManagedOfficialVerification;
+	evidenceImageDataUris?: string[];
+	evidenceImageKeys?: string[];
 };
 
 export type GetManagedClubDetailRequest = {
@@ -274,6 +276,7 @@ export type UpdateManagedClubRequest = {
 	activity_image_urls?: string[];
 	manager_data?: ManagedClubManagerPatch;
 	resubmit?: boolean;
+	evidence_image_keys?: string[];
 };
 
 export type UpdateManagedClubResponse = {
@@ -601,10 +604,21 @@ export const getClubRepository = (): ClubRepository => ({
 		);
 	},
 	updateManagedClub: async (req) => {
-		const { uuid, manager_data: managerData, resubmit, ...clubData } = req;
+		const {
+			uuid,
+			manager_data: managerData,
+			resubmit,
+			evidence_image_keys: evidenceImageKeys,
+			...clubData
+		} = req;
 		const response = await apiConnector.patch<UpdateManagedClubResponse>(
 			`/v2/managers/me/clubs/${uuid}`,
-			buildManagedClubUpdateBody(clubData, managerData, resubmit),
+			buildManagedClubUpdateBody(
+				clubData,
+				managerData,
+				resubmit,
+				evidenceImageKeys,
+			),
 		);
 
 		return response;

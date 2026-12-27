@@ -47,4 +47,15 @@ describe("buildManagedClubUpdateBody", () => {
 			resubmit: true,
 		});
 	});
+
+	it("재신청 증빙 키를 동아리 정보와 분리해 담는다", () => {
+		expect(
+			buildManagedClubUpdateBody({}, undefined, true, [
+				"club-evidence/user-id/image.jpg",
+			]),
+		).toEqual({
+			resubmit: true,
+			evidence_image_keys: ["club-evidence/user-id/image.jpg"],
+		});
+	});
 });
