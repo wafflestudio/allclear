@@ -23,6 +23,7 @@ type Props = {
 	onNext: () => void;
 	onPrevious: () => void;
 	progress?: number;
+	nextLabel?: string;
 };
 
 export const CategorySelectionScreen = ({
@@ -31,6 +32,7 @@ export const CategorySelectionScreen = ({
 	onNext,
 	onPrevious,
 	progress,
+	nextLabel,
 }: Props) => {
 	const toggleCategory = (category: Category["name"]) => {
 		const isSelected = formData.selectedCategories.includes(category);
@@ -90,6 +92,7 @@ export const CategorySelectionScreen = ({
 				onPrevious={onPrevious}
 				onNext={onNext}
 				isNextDisabled={!isComplete}
+				nextLabel={nextLabel}
 				progress={progress}
 			/>
 		</SafeAreaView>

@@ -55,5 +55,6 @@ export const apiConnector = {
 		request<T>(path, "PUT", { data: body }),
 	patch: <T>(path: string, body?: object) =>
 		request<T>(path, "PATCH", { data: body }),
-	delete: <T>(path: string) => request<T>(path, "DELETE", {}),
+	delete: <T>(path: string, data?: object) =>
+		request<T>(path, "DELETE", { data }),
 };

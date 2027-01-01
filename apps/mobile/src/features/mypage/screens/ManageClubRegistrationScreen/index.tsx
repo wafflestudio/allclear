@@ -14,6 +14,7 @@ import type { Club } from "@/entities/club";
 import SearchBar from "@/features/club/components/SearchBar/SearchBar";
 import { getManagedClubUpdateErrorContent } from "@/features/club/utils/managedClubUpdateError";
 import { FormNavigationButtons } from "@/features/register-club/components/FormNavigationButtons";
+import { EvidenceInfoScreen } from "@/features/register-club/screens/EvidenceInfoScreen";
 import AlertModal from "@/shared/components/AlertModal";
 import ManagementGuideModal from "@/shared/components/ManagementGuideModal";
 import TextField from "@/shared/components/TextField";
@@ -22,6 +23,7 @@ import { SCREEN_TYPE, type StackParamList } from "@/shared/constants/screen";
 import { typography } from "@/shared/constants/typography";
 import { useProfile } from "@/shared/contexts/profileContext";
 import { serviceContext } from "@/shared/contexts/serviceContext";
+import type { EditableImage } from "@/shared/types/image";
 import { getClubSummaryWithAffiliation } from "@/shared/utils/club";
 import {
 	formatPhoneNumberInput,
@@ -44,6 +46,14 @@ type AdminFormErrors = {
 	studentId?: string;
 };
 
+const getHttpStatus = (error: unknown): number | undefined => {
+	if (typeof error !== "object" || error === null || !("response" in error)) {
+		return undefined;
+	}
+	const response = (error as { response?: { status?: unknown } }).response;
+	return typeof response?.status === "number" ? response.status : undefined;
+};
+
 const ManageClubRegistrationScreen = () => {
 	const { clubService } = useContext(serviceContext);
 	const { user } = useProfile();
@@ -59,7 +69,9 @@ const ManageClubRegistrationScreen = () => {
 	const isClubRegistrationEditMode = editMode === "clubRegistration";
 	const isEditMode = editClubId !== undefined && editMode !== undefined;
 
-	const [formStep, setFormStep] = useState<"form" | "clubSearch">("form");
+	const [formStep, setFormStep] = useState<"form" | "clubSearch" | "evidence">(
+		"form",
+	);
 	const [adminForm, setAdminForm] = useState<AdminFormData>({
 		name: isEditMode ? "" : (user?.name ?? ""),
 		phone: isEditMode ? "" : getPhoneNumberPrefill(user?.phone ?? ""),
@@ -74,6 +86,9 @@ const ManageClubRegistrationScreen = () => {
 	const [clubPendingRequest, setClubPendingRequest] = useState<Club | null>(
 		null,
 	);
+	const [evidenceImages, setEvidenceImages] = useState<EditableImage[]>([]);
+	const [isEvidenceRequestConfirmVisible, setIsEvidenceRequestConfirmVisible] =
+		useState(false);
 	const [isExistingManagerModalVisible, setIsExistingManagerModalVisible] =
 		useState(false);
 	const [
@@ -225,6 +240,11 @@ const ManageClubRegistrationScreen = () => {
 		getManagedClubUpdateErrorContent(managerInfoError);
 
 	const handleBack = () => {
+		if (formStep === "evidence") {
+			setFormStep(isEditMode ? "form" : "clubSearch");
+			return;
+		}
+
 		if (formStep === "clubSearch") {
 			setFormStep("form");
 			setClubSearchQuery("");
@@ -266,6 +286,11 @@ const ManageClubRegistrationScreen = () => {
 		if (editClubId && isManagerRequestEditMode) {
 			if (isSubmittingRequest || (!isResubmission && !hasManagerInfoChanges))
 				return;
+			if (isResubmission) {
+				setEvidenceImages([]);
+				setFormStep("evidence");
+				return;
+			}
 
 			setIsSubmittingRequest(true);
 			try {
@@ -280,7 +305,7 @@ const ManageClubRegistrationScreen = () => {
 					...(adminForm.studentId !== initialManagerInfo?.studentId && {
 						studentId: adminForm.studentId,
 					}),
-					...(isResubmission && { resubmit: true }),
+					...(isResubmission ? { resubmit: true } : {}),
 				});
 				queryClient.setQueryData(
 					["clubManagerInfo", editMode, editClubId],
@@ -302,20 +327,80 @@ const ManageClubRegistrationScreen = () => {
 		setSelectedClubId(clubId);
 	};
 
-	const submitClubRequest = async (club: Club) => {
+	const submitClubRequest = async (club?: Club) => {
 		if (isSubmittingRequest) return;
+		const clubId = editClubId ?? club?.uuid;
+		if (!clubId) return;
 
 		setIsSubmittingRequest(true);
+		const uploadedEvidenceKeys: string[] = [];
 		try {
-			await clubService.requestClubManager({
-				clubId: club.uuid,
-				name: adminForm.name,
-				phone: adminForm.phone,
-				studentId: adminForm.studentId,
-			});
+			for (const image of evidenceImages) {
+				if (!image.file) continue;
+				const uploaded = await clubService.uploadEvidenceImage(image.file);
+				uploadedEvidenceKeys.push(uploaded.key);
+			}
+			if (uploadedEvidenceKeys.length === 0) {
+				throw new Error("증빙자료를 첨부해주세요.");
+			}
+		} catch {
+			if (uploadedEvidenceKeys.length > 0) {
+				await clubService
+					.deleteEvidenceImages(uploadedEvidenceKeys)
+					.catch(() => undefined);
+			}
+			setIsErrorModalVisible(true);
+			setIsSubmittingRequest(false);
+			return;
+		}
+		try {
+			if (editClubId && isManagerRequestEditMode && isResubmission) {
+				await clubService.updateClubManagerRequest({
+					clubId: editClubId,
+					name: adminForm.name,
+					phone: adminForm.phone,
+					studentId: adminForm.studentId,
+					resubmit: true,
+					evidenceImageKeys: uploadedEvidenceKeys,
+				});
+			} else {
+				await clubService.requestClubManager({
+					clubId,
+					name: adminForm.name,
+					phone: adminForm.phone,
+					studentId: adminForm.studentId,
+					evidenceImageKeys: uploadedEvidenceKeys,
+				});
+			}
 			if (isEditMode || isResubmission) setIsSuccessModalVisible(true);
 			else setIsApprovalGuideVisible(true);
-		} catch {
+		} catch (error) {
+			const status = getHttpStatus(error);
+			if (status !== undefined && status >= 400 && status < 500) {
+				await clubService
+					.deleteEvidenceImages(uploadedEvidenceKeys)
+					.catch(() => undefined);
+			} else {
+				try {
+					const { clubs } = await clubService.listManageClubs();
+					const requestWasSubmitted = clubs.some(
+						(managedClub) =>
+							managedClub.uuid === clubId &&
+							(managedClub.managementStatus === "MANAGER_REQUEST_PENDING" ||
+								managedClub.managementStatus === "APPROVED"),
+					);
+					if (requestWasSubmitted) {
+						if (isEditMode || isResubmission) setIsSuccessModalVisible(true);
+						else setIsApprovalGuideVisible(true);
+						return;
+					}
+					await clubService
+						.deleteEvidenceImages(uploadedEvidenceKeys)
+						.catch(() => undefined);
+				} catch {
+					// Keep uploaded evidence when submission status cannot be confirmed.
+				}
+			}
 			setIsErrorModalVisible(true);
 		} finally {
 			setIsSubmittingRequest(false);
@@ -342,14 +427,23 @@ const ManageClubRegistrationScreen = () => {
 		}
 
 		setClubPendingRequest(club);
+		setEvidenceImages([]);
+		setFormStep("evidence");
 	};
 
-	const handleClubRequestConfirm = () => {
+	const handleEvidenceNext = () => {
 		if (!clubPendingRequest) return;
+		setIsEvidenceRequestConfirmVisible(true);
+	};
 
-		const club = clubPendingRequest;
-		setClubPendingRequest(null);
-		void submitClubRequest(club);
+	const handleEvidenceRequestConfirm = () => {
+		setIsEvidenceRequestConfirmVisible(false);
+		if (isEditMode && isManagerRequestEditMode && isResubmission) {
+			void submitClubRequest();
+			return;
+		}
+		if (!clubPendingRequest) return;
+		void submitClubRequest(clubPendingRequest);
 	};
 
 	const handleSuccessConfirm = () => {
@@ -365,6 +459,9 @@ const ManageClubRegistrationScreen = () => {
 		setClubSearchQuery("");
 		setSearchResults([]);
 		setSelectedClubId("");
+		setClubPendingRequest(null);
+		setEvidenceImages([]);
+		setIsEvidenceRequestConfirmVisible(false);
 		if (isEditMode) {
 			navigation.goBack();
 			return;
@@ -625,23 +722,38 @@ const ManageClubRegistrationScreen = () => {
 					onButtonPress={() => setIsPendingManagerRequestModalVisible(false)}
 					dismissOnBackdropPress
 				/>
-				<AlertModal
-					visible={clubPendingRequest !== null}
-					onClose={() => setClubPendingRequest(null)}
-					title="운영진 권한을 요청하시겠습니까?"
-					description="실제 동아리 운영진 확인 후 권한이 부여됩니다."
-					buttonLabel="요청"
-					onButtonPress={handleClubRequestConfirm}
-					hasCancel
-					cancelLabel="취소"
-					dismissOnBackdropPress
-				/>
 				{renderResultModals()}
 			</ScrollView>
 
 			<FormNavigationButtons onPrevious={handleBack} showNext={false} />
 		</SafeAreaView>
 	);
+
+	if (formStep === "evidence") {
+		return (
+			<>
+				<EvidenceInfoScreen
+					clubName={clubPendingRequest?.name ?? "동아리"}
+					evidenceImages={evidenceImages}
+					onEvidenceImagesChange={setEvidenceImages}
+					onNext={handleEvidenceNext}
+					onPrevious={handleBack}
+				/>
+				<AlertModal
+					visible={isEvidenceRequestConfirmVisible}
+					onClose={() => setIsEvidenceRequestConfirmVisible(false)}
+					title="운영진 권한을 요청하시겠습니까?"
+					description="실제 동아리 운영진 확인 후 권한이 부여됩니다."
+					buttonLabel="요청"
+					onButtonPress={handleEvidenceRequestConfirm}
+					hasCancel
+					cancelLabel="취소"
+					dismissOnBackdropPress
+				/>
+				{renderResultModals()}
+			</>
+		);
+	}
 
 	return formStep === "form" ? renderForm() : renderClubSearch();
 };
